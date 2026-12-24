@@ -59,6 +59,36 @@ def query_spans(trace_id):
     return response["data"]["trace"]["spans"]
 
 
+LOG_QUERY = """
+query ($c: LogQueryCondition) { logs: queryLogs(condition: $c) { errorReason logs { content } } }
+"""
+
+
+def query_value_logs(trace_id):
+    now = time.time()
+    start, end = (time.strftime("%Y-%m-%d %H%M", time.gmtime(t)) for t in (now - 600, now + 60))
+    response, _ = post(OAP, {"query": LOG_QUERY, "variables": {"c": {
+        "relatedTrace": {"traceId": trace_id},
+        "queryDuration": {"start": start, "end": end, "step": "MINUTE"},
+        "paging": {"pageNum": 1, "pageSize": 100}}}})
+    if response.get("errors") or response["data"]["logs"]["errorReason"]:
+        sys.exit(f"OAP log query failed: {response}")
+    return [log["content"] for log in response["data"]["logs"]["logs"] if log["content"].startswith("value-log")]
+
+
+def value_checks(logs, order_id):
+    def logged(*parts):
+        return any(all(part in log for part in parts) for log in logs)
+
+    return {
+        "日志：MySQL 参数与影响行数": logged("MySQL INSERT INTO trades", "15000", "affected 1"),
+        "日志：MySQL 自增主键": logged("GENERATED KEYS", f"={order_id}}}"),
+        "日志：Redis 写入值": logged("Redis SET", "price:last:BTC-USDT", "15000"),
+        "日志：Redis 返回值": logged("Redis INCR", "strategy:signals:BTC-USDT", "out="),
+        "日志：MongoDB 完整文档": logged("MongoDB update", "trade_ticks", '"price": 15000'),
+    }
+
+
 def print_tree(spans):
     children, roots = {}, []
     ids = {(s["segmentId"], s["spanId"]) for s in spans}
@@ -116,11 +146,16 @@ def main():
         sys.exit("trigger order did not trade")
 
     trace_id = trigger["traceId"]
+    with urllib.request.urlopen(f"{ORDERS}/{trigger['orderId']}", timeout=20) as response:
+        read_trace_id = response.headers["X-Trace-Id"]
     result, spans = {}, []
     deadline = time.time() + 50
     while time.time() < deadline:
         spans = query_spans(trace_id)
-        result = checks(spans)
+        logs = query_value_logs(trace_id)
+        read_logs = query_value_logs(read_trace_id)
+        result = {**checks(spans), **value_checks(logs, trigger["orderId"]),
+                  "日志：MySQL 查询返回的行": any("SELECT" in log and "status=FILLED" in log for log in read_logs)}
         if all(result.values()):
             break
         time.sleep(3)
@@ -131,6 +166,9 @@ def main():
 
     print(f"\ntrace {trace_id}（{len(spans)} spans）：")
     result["所有 span 属于同一棵树"] = print_tree(spans) == 1
+    print(f"\n读写值日志（{len(logs)} 条）：")
+    for log in logs + read_logs:
+        print(f"  {log.strip()[:240]}")
     print()
     for name, ok in result.items():
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")

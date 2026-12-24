@@ -50,6 +50,26 @@ SkyWalking UI：<http://localhost:8080>。下单接口的响应头 `X-Trace-Id` 
 - leader 切换期间（默认心跳超时 10 秒）下单会返回 504，订单标记为 `UNKNOWN`。它可能已成交，生产环境需要对账。
 - MySQL 提交与 Kafka 发送不是原子的，生产环境应使用 outbox。
 
+## 记录读写的实际值
+
+span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-logging/` 模块在调用发生时把它们写进带 trace ID 的日志，
+每次调用都写，不只是出错时。引入依赖即生效，业务代码不用改。在 UI 的 trace 详情里可以查看关联日志。
+
+| 组件 | 记录内容 |
+|---|---|
+| MySQL | SQL、参数、影响行数、自增主键、查询返回的行、提交/回滚 |
+| Redis | 命令、参数（含写入的值）、返回值 |
+| MongoDB | 完整的命令文档和响应（查询结果在响应里） |
+
+配置项（`application.yml`）：`value-log.enabled`、`max-length`（默认 2048 字符）、`max-rows`（默认 20 行）、
+`sensitive-words`（默认 password、passwd、secret、token）。
+
+- **脱敏靠关键词**：语句、key 或内容里出现敏感词，整条的值都替换为 `***`。没有写列名的
+  `INSERT INTO t VALUES (?, ?)` 识别不出来；手机号、证件号等需要自行补充关键词。
+- `UPDATE ... SET x = x - ?` 只有参数和影响行数，更新后的值要查 binlog。
+- 未被采样的请求也会写日志，但没有 trace ID 可以关联。
+- 日志在业务线程上格式化，有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃上报。
+
 ## 用到生产之前
 
 - **采样**：在入口服务设置 `SW_AGENT_SAMPLE`（每 3 秒最多 N 条）。未采样的请求不带 `sw8`，引擎侧会直接跳过。

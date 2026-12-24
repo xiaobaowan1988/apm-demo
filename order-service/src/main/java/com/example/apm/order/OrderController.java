@@ -49,7 +49,8 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public Map<String, Object> get(@PathVariable("id") long id) {
+    public Map<String, Object> get(@PathVariable("id") long id, HttpServletResponse response) {
+        response.setHeader("X-Trace-Id", TraceContext.traceId());
         return orders.get(id);
     }
 
