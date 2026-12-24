@@ -71,7 +71,7 @@ query ($c: LogQueryCondition) { logs: queryLogs(condition: $c) { errorReason log
 """
 
 
-def query_value_logs(trace_id):
+def query_logs(trace_id):
     now = time.time()
     start, end = (time.strftime("%Y-%m-%d %H%M", time.gmtime(t)) for t in (now - 600, now + 60))
     response = post(OAP, {"query": LOG_QUERY, "variables": {"c": {
@@ -80,7 +80,7 @@ def query_value_logs(trace_id):
         "paging": {"pageNum": 1, "pageSize": 100}}}})
     if response.get("errors") or response["data"]["logs"]["errorReason"]:
         sys.exit(f"OAP log query failed: {response}")
-    return [log["content"] for log in response["data"]["logs"]["logs"] if log["content"].startswith("value-log")]
+    return [log["content"] for log in response["data"]["logs"]["logs"]]
 
 
 def value_checks(logs, order_id):
@@ -88,6 +88,7 @@ def value_checks(logs, order_id):
         return any(all(part in log for part in parts) for log in logs)
 
     return {
+        "日志：业务日志关联到 trace": logged("OrderService - order", f"order {order_id} FILLED"),
         "日志：MySQL 参数与影响行数": logged("MySQL INSERT INTO trades", "15000", "affected 1"),
         "日志：MySQL 自增主键": logged("LOCAL RESULT", f"GENERATED_KEY={order_id}}}"),
         "日志：MySQL 提交": logged("in=COMMIT"),
@@ -178,8 +179,8 @@ def main():
     deadline = time.time() + 50
     while time.time() < deadline:
         spans = query_spans(trace_id)
-        logs = query_value_logs(trace_id)
-        read_logs = query_value_logs(read_trace_id)
+        logs = query_logs(trace_id)
+        read_logs = query_logs(read_trace_id)
         result = {**checks(spans), **value_checks(logs, trigger["orderId"]),
                   "日志：MySQL 查询返回的行": any("SELECT" in log and "status=FILLED" in log for log in read_logs)}
         if all(result.values()):
@@ -192,7 +193,7 @@ def main():
 
     print(f"\ntrace {trace_id}（{len(spans)} spans）：")
     result["所有 span 属于同一棵树"] = print_tree(spans) == 1
-    print(f"\n读写值日志（{len(logs)} 条）：")
+    print(f"\n日志（{len(logs)} 条）：")
     for log in logs + read_logs:
         print(f"  {log.strip()[:240]}")
     print()

@@ -15,5 +15,3 @@ matching:
   timeout-ms: 5000
 egress:
   host: ${EGRESS_HOST:localhost}
-logging:
-  config: classpath:logback-skywalking.xml

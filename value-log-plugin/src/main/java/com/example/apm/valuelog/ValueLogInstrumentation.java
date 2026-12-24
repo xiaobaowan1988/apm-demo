@@ -114,6 +114,13 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
         }
     }
 
+    /** 业务日志。toolkit 的激活插件拦截的是 LoggingEvent 和 AsyncAppenderBase，与这里不冲突。 */
+    public static class Logback extends ValueLogInstrumentation {
+        public Logback() {
+            super("ch.qos.logback.classic.Logger", "LogbackInterceptor", named("callAppenders"));
+        }
+    }
+
     /** 只拦截客户端。引擎进程的输入从 Archive 读取，不在撮合线程上做拦截。 */
     public static class AeronOffer extends ValueLogInstrumentation {
         public AeronOffer() {

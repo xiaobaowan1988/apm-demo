@@ -17,5 +17,3 @@ egress:
   host: ${EGRESS_HOST:localhost}
 order-service:
   url: ${ORDER_SERVICE_URL:http://localhost:8081}
-logging:
-  config: classpath:logback-skywalking.xml

@@ -13,13 +13,6 @@
         <dependency>
             <groupId>com.example.apm</groupId>
             <artifactId>common</artifactId>
-            <!-- 直接调用 OAP 的 HTTP 接口，不需要 agent -->
-            <exclusions>
-                <exclusion>
-                    <groupId>org.apache.skywalking</groupId>
-                    <artifactId>*</artifactId>
-                </exclusion>
-            </exclusions>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>

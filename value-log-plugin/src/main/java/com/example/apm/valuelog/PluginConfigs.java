@@ -9,7 +9,8 @@ package com.example.apm.valuelog;
 public final class PluginConfigs {
     private static final String[] CLASSES = {
         "com.example.apm.valuelog.ValueLogConfig$Plugin$ValueLog",
-        "com.example.apm.valuelog.AeronTraceConfig$Plugin$Aeron"
+        "com.example.apm.valuelog.AeronTraceConfig$Plugin$Aeron",
+        "com.example.apm.valuelog.LogbackConfig$Plugin$Logback"
     };
 
     private PluginConfigs() {

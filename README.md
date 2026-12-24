@@ -33,7 +33,24 @@ SkyWalking UI：<http://localhost:8080>。服务日志里的 `[TID:...]` 可以�
 | MySQL、Redis (Lettuce)、MongoDB、Kafka、HttpClient 5 | agent 自带插件，零代码 |
 | Aeron 客户端（业务服务） | **没有官方插件**，用自研的 `value-log-plugin`，业务代码零改动，见下 |
 | 撮合、策略引擎 | 不挂 agent、没有追踪代码，由 `trace-tailer` 旁路生成 span，见下 |
-| 日志 | `apm-toolkit-logback-1.x`，输出 trace ID 并上报 OAP |
+| 业务日志 (Logback) | 自研的 `value-log-plugin`，输出 trace ID 并上报 OAP，见下 |
+
+业务服务和引擎的代码、依赖、配置里都没有 SkyWalking，全部由 agent 和插件完成。
+
+## 业务日志：agent 插件
+
+插件拦截 `Logger.callAppenders`，不需要修改服务的 Logback 配置，也不需要 `apm-toolkit-logback`：
+
+- 有 trace 的日志，消息前会加上 `[TID:...]`，所有使用格式化后消息的 appender 都会输出它，包括异步 appender。没有 trace 的日志不变。
+- 通过级别过滤的日志会上报 OAP，在 UI 的 trace 详情里可以查看，异常堆栈也包含在内。上报的内容**不做脱敏**。
+
+| 环境变量 | 说明 |
+|---|---|
+| `SW_PLUGIN_LOGBACK_TRACE_ID` | 是否加 `[TID:...]`，默认 `true` |
+| `SW_PLUGIN_LOGBACK_REPORT` | 是否上报，默认 `true` |
+
+只支持 Logback，不支持 Log4j2。依赖日志内容精确匹配的告警规则，要考虑多出来的前缀。
+如果服务已经用了 `apm-toolkit-logback` 的 `GRPCLogClientAppender`，要关掉其中一个，否则会重复上报。
 
 ## 业务服务的 Aeron 追踪：agent 插件
 

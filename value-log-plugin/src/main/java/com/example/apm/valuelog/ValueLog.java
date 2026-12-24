@@ -1,17 +1,9 @@
 package com.example.apm.valuelog;
 
 import com.example.apm.valuelog.ValueLogConfig.Plugin;
-import org.apache.skywalking.apm.agent.core.boot.ServiceManager;
-import org.apache.skywalking.apm.agent.core.conf.Config;
 import org.apache.skywalking.apm.agent.core.context.ContextManager;
 import org.apache.skywalking.apm.agent.core.logging.api.ILog;
 import org.apache.skywalking.apm.agent.core.logging.api.LogManager;
-import org.apache.skywalking.apm.agent.core.remote.LogReportServiceClient;
-import org.apache.skywalking.apm.network.common.v3.KeyStringValuePair;
-import org.apache.skywalking.apm.network.logging.v3.LogData;
-import org.apache.skywalking.apm.network.logging.v3.LogDataBody;
-import org.apache.skywalking.apm.network.logging.v3.LogTags;
-import org.apache.skywalking.apm.network.logging.v3.TextLog;
 import org.apache.skywalking.apm.network.logging.v3.TraceContext;
 
 import java.nio.charset.StandardCharsets;
@@ -22,8 +14,6 @@ import java.util.function.Supplier;
 /**
  * 一次中间件调用的记录。在发起调用的线程上创建，捕获当时的 trace 上下文；
  * 可以在任意线程上 {@link #finish}，因此异步驱动也能正确关联。
- *
- * <p>日志经 agent 的通道直接上报 OAP，不依赖业务服务的日志框架。
  */
 public final class ValueLog {
     static {
@@ -42,12 +32,7 @@ public final class ValueLog {
     ValueLog(String system) {
         this.system = system;
         this.endpoint = ContextManager.getPrimaryEndpointName();
-        // -1 表示当前没有 trace，或者没有被采样
-        this.trace = ContextManager.getSpanId() == -1 ? null : TraceContext.newBuilder()
-            .setTraceId(ContextManager.getGlobalTraceId())
-            .setTraceSegmentId(ContextManager.getSegmentId())
-            .setSpanId(ContextManager.getSpanId())
-            .build();
+        this.trace = LogReporter.currentTrace();
     }
 
     /**
@@ -87,36 +72,13 @@ public final class ValueLog {
                 out = MASK;
             }
             int max = Plugin.ValueLog.MAX_LENGTH;
-            send(LOGGER_NAME + " - " + system + " " + ValueFormat.truncate(command, max)
+            String text = LOGGER_NAME + " - " + system + " " + ValueFormat.truncate(command, max)
                 + " in=" + ValueFormat.truncate(in, max) + " out=" + ValueFormat.truncate(out, max)
-                + " cost=" + costUs + "us");
+                + " cost=" + costUs + "us";
+            LogReporter.send(System.currentTimeMillis(), "INFO", LOGGER_NAME, Thread.currentThread().getName(), text,
+                endpoint, trace);
         } catch (Throwable e) {
             LOG.warn("failed to log {} values: {}", system, e.toString());
         }
-    }
-
-    private void send(String text) {
-        LogReportServiceClient client = ServiceManager.INSTANCE.findService(LogReportServiceClient.class);
-        if (client == null) {
-            return;
-        }
-        LogData.Builder data = LogData.newBuilder()
-            .setTimestamp(System.currentTimeMillis())
-            .setService(Config.Agent.SERVICE_NAME)
-            .setServiceInstance(Config.Agent.INSTANCE_NAME)
-            .setTags(LogTags.newBuilder().addData(tag("level", "INFO")).addData(tag("logger", LOGGER_NAME)))
-            .setBody(LogDataBody.newBuilder().setType(LogDataBody.ContentCase.TEXT.name())
-                .setText(TextLog.newBuilder().setText(text)));
-        if (endpoint != null) {
-            data.setEndpoint(endpoint);
-        }
-        if (trace != null) {
-            data.setTraceContext(trace);
-        }
-        client.produce(data);
-    }
-
-    private static KeyStringValuePair tag(String key, String value) {
-        return KeyStringValuePair.newBuilder().setKey(key).setValue(value).build();
     }
 }

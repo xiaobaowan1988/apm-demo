@@ -45,11 +45,6 @@
                 <artifactId>aeron-cluster</artifactId>
                 <version>${aeron.version}</version>
             </dependency>
-            <dependency>
-                <groupId>org.apache.skywalking</groupId>
-                <artifactId>apm-toolkit-logback-1.x</artifactId>
-                <version>${skywalking.version}</version>
-            </dependency>
         </dependencies>
     </dependencyManagement>
 
