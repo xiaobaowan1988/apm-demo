@@ -4,6 +4,16 @@ FROM apache/skywalking-java-agent:9.8.0-java21
 # Spring 6 的 MVC 插件默认不启用，缺少它 HTTP 入口就没有 Controller 级别的 endpoint
 RUN cp /skywalking/agent/optional-plugins/apm-springmvc-annotation-6.x-plugin-*.jar /skywalking/agent/plugins/
 
+# 自研插件：记录 MySQL、Redis、MongoDB 读写的实际值，业务服务无需任何改动
+COPY value-log-plugin/target/value-log-plugin.jar /skywalking/agent/plugins/
+RUN printf '%s\n' \
+    '' \
+    'plugin.valuelog.enabled=${SW_PLUGIN_VALUELOG_ENABLED:true}' \
+    'plugin.valuelog.max_length=${SW_PLUGIN_VALUELOG_MAX_LENGTH:2048}' \
+    'plugin.valuelog.max_rows=${SW_PLUGIN_VALUELOG_MAX_ROWS:20}' \
+    'plugin.valuelog.sensitive_words=${SW_PLUGIN_VALUELOG_SENSITIVE_WORDS:password,passwd,secret,token}' \
+    >> /skywalking/agent/config/agent.config
+
 ARG MODULE
 COPY ${MODULE}/target/app.jar /app/app.jar
 WORKDIR /app

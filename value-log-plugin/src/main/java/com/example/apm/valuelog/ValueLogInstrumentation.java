@@ -1,0 +1,112 @@
+package com.example.apm.valuelog;
+
+import org.apache.skywalking.apm.agent.core.plugin.interceptor.ConstructorInterceptPoint;
+import org.apache.skywalking.apm.agent.core.plugin.interceptor.InstanceMethodsInterceptPoint;
+import org.apache.skywalking.apm.agent.core.plugin.interceptor.enhance.ClassInstanceMethodsEnhancePluginDefine;
+import org.apache.skywalking.apm.agent.core.plugin.match.ClassMatch;
+import org.apache.skywalking.apm.agent.core.plugin.match.NameMatch;
+import org.apache.skywalking.apm.dependencies.net.bytebuddy.description.method.MethodDescription;
+import org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatcher;
+
+import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.named;
+import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.namedOneOf;
+import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.takesArguments;
+
+/**
+ * 拦截点定义。
+ *
+ * <p><b>绝不能拦截自带插件已经拦截的方法</b>（如 PreparedStatement.execute*、Connection.commit、
+ * RedisChannelWriter.write）：同一个方法只有一个插件会生效，结果是自带插件的 span 静默消失，
+ * 或者这里的日志静默消失。因此选用的都是更底层的方法，升级 agent 或驱动后要重新核对。
+ *
+ * <p>类名和拦截器只能用字符串：此时业务类还没有加载。
+ */
+public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhancePluginDefine {
+    private static final String PACKAGE = "com.example.apm.valuelog.";
+
+    private final String className;
+    private final String interceptor;
+    private final ElementMatcher<MethodDescription> methods;
+
+    private ValueLogInstrumentation(String className, String interceptor, ElementMatcher<MethodDescription> methods) {
+        this.className = className;
+        this.interceptor = PACKAGE + interceptor;
+        this.methods = methods;
+    }
+
+    @Override
+    protected ClassMatch enhanceClass() {
+        return NameMatch.byName(className);
+    }
+
+    @Override
+    public ConstructorInterceptPoint[] getConstructorsInterceptPoints() {
+        return new ConstructorInterceptPoint[0];
+    }
+
+    @Override
+    public InstanceMethodsInterceptPoint[] getInstanceMethodsInterceptPoints() {
+        return new InstanceMethodsInterceptPoint[] {
+            new InstanceMethodsInterceptPoint() {
+                @Override
+                public ElementMatcher<MethodDescription> getMethodsMatcher() {
+                    return methods;
+                }
+
+                @Override
+                public String getMethodsInterceptor() {
+                    return interceptor;
+                }
+
+                @Override
+                public boolean isOverrideArgs() {
+                    return false;
+                }
+            }
+        };
+    }
+
+    /** 客户端预编译语句，以及批量执行。 */
+    public static class PreparedStatements extends ValueLogInstrumentation {
+        public PreparedStatements() {
+            super("com.mysql.cj.jdbc.ClientPreparedStatement", "JdbcExecuteInterceptor",
+                named("executeInternal").or(named("executeBatchInternal"))
+                    .or(named("addBatch").and(takesArguments(0))));
+        }
+    }
+
+    /** 服务端预编译语句重写了这两个方法，其余继承自上面的类。 */
+    public static class ServerPreparedStatements extends ValueLogInstrumentation {
+        public ServerPreparedStatements() {
+            super("com.mysql.cj.jdbc.ServerPreparedStatement", "JdbcExecuteInterceptor",
+                named("executeInternal").or(named("addBatch").and(takesArguments(0))));
+        }
+    }
+
+    /** 普通语句最终都走到这里，驱动自己发出的 COMMIT、ROLLBACK 也是。 */
+    public static class Sessions extends ValueLogInstrumentation {
+        public Sessions() {
+            super("com.mysql.cj.NativeSession", "JdbcExecuteInterceptor", named("execSQL"));
+        }
+    }
+
+    public static class ResultSets extends ValueLogInstrumentation {
+        public ResultSets() {
+            // 语句关闭时驱动绕过 close()，8.x 走 realClose，9.x 走 doClose
+            super("com.mysql.cj.jdbc.result.ResultSetImpl", "JdbcResultSetInterceptor",
+                namedOneOf("next", "close", "realClose", "doClose"));
+        }
+    }
+
+    public static class Lettuce extends ValueLogInstrumentation {
+        public Lettuce() {
+            super("io.lettuce.core.RedisChannelHandler", "LettuceDispatchInterceptor", named("dispatch"));
+        }
+    }
+
+    public static class Mongo extends ValueLogInstrumentation {
+        public Mongo() {
+            super("com.mongodb.MongoClientSettings", "MongoSettingsInterceptor", named("getCommandListeners"));
+        }
+    }
+}

@@ -12,10 +12,6 @@
     <dependencies>
         <dependency>
             <groupId>com.example.apm</groupId>
-            <artifactId>value-logging</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.example.apm</groupId>
             <artifactId>common</artifactId>
         </dependency>
         <dependency>

@@ -15,7 +15,7 @@
 
     <modules>
         <module>common</module>
-        <module>value-logging</module>
+        <module>value-log-plugin</module>
         <module>order-service</module>
         <module>matching-engine</module>
         <module>strategy-engine</module>
@@ -27,6 +27,7 @@
         <aeron.version>1.52.0</aeron.version>
         <!-- 与 docker/Dockerfile 里的 agent 版本保持一致 -->
         <skywalking.version>9.8.0</skywalking.version>
+        <skywalking.agent.sha512>8e1edf1c78d8bd1cb6303a0a94108c68be3a05756f755b7a51e9cc4d01ca73baef3193454ea0ad1ab0ff1a6d69d8288b817ff3f4bc2b1406a8db8aa20a47595a</skywalking.agent.sha512>
     </properties>
 
     <dependencyManagement>
@@ -34,11 +35,6 @@
             <dependency>
                 <groupId>com.example.apm</groupId>
                 <artifactId>common</artifactId>
-                <version>${project.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.example.apm</groupId>
-                <artifactId>value-logging</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -61,6 +57,38 @@
 
     <build>
         <plugins>
+            <!-- 插件要对着 agent 编译，而 agent 没有发布到 Maven Central，因此从 Apache 归档下载（只下载一次） -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>fetch-skywalking-agent</id>
+                        <phase>initialize</phase>
+                        <inherited>false</inherited>
+                        <goals>
+                            <goal>run</goal>
+                        </goals>
+                        <configuration>
+                            <target>
+                                <property name="agent.tgz" location=".agent/agent-${skywalking.version}.tgz"/>
+                                <mkdir dir=".agent"/>
+                                <get src="https://archive.apache.org/dist/skywalking/java-agent/${skywalking.version}/apache-skywalking-java-agent-${skywalking.version}.tgz"
+                                     dest="${agent.tgz}" skipexisting="true"/>
+                                <checksum file="${agent.tgz}" algorithm="SHA-512" property="${skywalking.agent.sha512}" verifyproperty="agent.verified"/>
+                                <fail message="SkyWalking agent checksum mismatch, delete .agent and retry">
+                                    <condition>
+                                        <isfalse value="${agent.verified}"/>
+                                    </condition>
+                                </fail>
+                                <untar src="${agent.tgz}" dest=".agent" compression="gzip">
+                                    <patternset includes="skywalking-agent/skywalking-agent.jar"/>
+                                </untar>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>

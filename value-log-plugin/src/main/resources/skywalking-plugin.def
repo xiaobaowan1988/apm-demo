@@ -1,0 +1,6 @@
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$PreparedStatements
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$ServerPreparedStatements
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$ResultSets
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$Sessions
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$Lettuce
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$Mongo

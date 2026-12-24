@@ -82,7 +82,8 @@ def value_checks(logs, order_id):
 
     return {
         "日志：MySQL 参数与影响行数": logged("MySQL INSERT INTO trades", "15000", "affected 1"),
-        "日志：MySQL 自增主键": logged("GENERATED KEYS", f"={order_id}}}"),
+        "日志：MySQL 自增主键": logged("LOCAL RESULT", f"GENERATED_KEY={order_id}}}"),
+        "日志：MySQL 提交": logged("in=COMMIT"),
         "日志：Redis 写入值": logged("Redis SET", "price:last:BTC-USDT", "15000"),
         "日志：Redis 返回值": logged("Redis INCR", "strategy:signals:BTC-USDT", "out="),
         "日志：MongoDB 完整文档": logged("MongoDB update", "trade_ticks", '"price": 15000'),
@@ -123,6 +124,8 @@ def checks(spans):
         "HTTP 入口 (order-service)": has("order-service", "SpringMVC") or has("order-service", "Tomcat"),
         "Redis (order-service)": has("order-service", "Lettuce"),
         "MySQL (order-service)": has("order-service", "mysql"),
+        # 自研插件若与自带插件拦截同一个方法，后者的 span 会消失
+        "MySQL 事务提交 span 没有被挤掉": sum("Connection/commit" in s["endpointName"] for s in spans) == 2,
         "Kafka 生产 (order-service)": has("order-service", "kafka", "Exit"),
         "撮合引擎 (matching-engine)": bool(engine("matching-engine")),
         "Kafka 消费 (strategy-gateway)": has("strategy-gateway", "kafka", "Entry"),

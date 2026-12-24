@@ -12,7 +12,7 @@ client ─HTTP─> order-service ─Aeron─> matching-engine (3 节点 Raft)
 
 ## 运行
 
-需要 JDK 21、Maven、Docker（建议分配 8G 以上内存）。
+需要 JDK 21、Maven、Docker（建议分配 8G 以上内存）。首次构建会从 Apache 归档下载 SkyWalking agent（46 MB）到 `.agent/`。
 
 ```bash
 mvn package
@@ -52,23 +52,35 @@ SkyWalking UI：<http://localhost:8080>。下单接口的响应头 `X-Trace-Id` 
 
 ## 记录读写的实际值
 
-span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-logging/` 模块在调用发生时把它们写进带 trace ID 的日志，
-每次调用都写，不只是出错时。引入依赖即生效，业务代码不用改。在 UI 的 trace 详情里可以查看关联日志。
+span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin/` 是一个自研的 SkyWalking agent 插件，
+在调用发生时把它们写成关联到 trace 的日志，每次调用都写，不只是出错时。在 UI 的 trace 详情里可以查看关联日志。
 
-| 组件 | 记录内容 |
-|---|---|
-| MySQL | SQL、参数、影响行数、自增主键、查询返回的行、提交/回滚 |
-| Redis | 命令、参数（含写入的值）、返回值 |
-| MongoDB | 完整的命令文档和响应（查询结果在响应里） |
+**业务服务不需要任何改动**：把 `value-log-plugin.jar` 放进 agent 的 `plugins/` 目录并重启（见 `docker/Dockerfile`）。
+不依赖 Spring，也不依赖服务的日志框架；日志经 agent 通道直接上报 OAP，不会出现在服务自己的控制台里。
 
-配置项（`application.yml`）：`value-log.enabled`、`max-length`（默认 2048 字符）、`max-rows`（默认 20 行）、
-`sensitive-words`（默认 password、passwd、secret、token）。
+| 组件 | 记录内容 | 拦截点 |
+|---|---|---|
+| MySQL (Connector/J) | 代入参数后的 SQL、影响行数、自增主键、业务读取到的行、COMMIT/ROLLBACK | `executeInternal`、`NativeSession.execSQL`、`ResultSetImpl` |
+| Redis (Lettuce) | 命令、参数（含写入的值）、返回值 | `RedisChannelHandler.dispatch` |
+| MongoDB | 完整的命令文档和响应（查询结果在响应里） | `MongoClientSettings.getCommandListeners` |
 
+| `agent.config` | 环境变量 | 默认值 |
+|---|---|---|
+| `plugin.valuelog.enabled` | `SW_PLUGIN_VALUELOG_ENABLED` | `true` |
+| `plugin.valuelog.max_length` | `SW_PLUGIN_VALUELOG_MAX_LENGTH` | `2048` 字符 |
+| `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `20` 行 |
+| `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `password,passwd,secret,token` |
+
+环境变量由 `docker/Dockerfile` 追加的配置行提供；直接使用官方 agent 时要自己追加这几行。
+
+- **拦截点不能和自带插件重叠**：两个插件拦截同一个方法时只有一个生效，另一个会静默失效。
+  因此这里选用了更底层的内部方法，升级 agent 或驱动后要重跑 `scripts/verify.py`。
+  已验证的版本：Connector/J 9.7.0、Lettuce 6.6.0、MongoDB driver 5.5.2。
 - **脱敏靠关键词**：语句、key 或内容里出现敏感词，整条的值都替换为 `***`。没有写列名的
   `INSERT INTO t VALUES (?, ?)` 识别不出来；手机号、证件号等需要自行补充关键词。
 - `UPDATE ... SET x = x - ?` 只有参数和影响行数，更新后的值要查 binlog。
 - 未被采样的请求也会写日志，但没有 trace ID 可以关联。
-- 日志在业务线程上格式化，有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃上报。
+- 有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃。
 
 ## 用到生产之前
 
