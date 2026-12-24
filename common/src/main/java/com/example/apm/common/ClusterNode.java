@@ -104,7 +104,7 @@ public final class ClusterNode {
             .clusterMemberId(nodeId)
             .clusterMembers(clusterMembers(hosts))
             .clusterDir(new File(baseDir, "cluster"))
-            // 纳秒时钟：日志时间戳会作为引擎 span 的时间，见 trace-tailer
+            // 日志时间戳使用纳秒
             .clusterClock(new NanosecondClusterClock())
             .ingressChannel("aeron:udp?term-length=64k")
             .logChannel(new ChannelUriStringBuilder()

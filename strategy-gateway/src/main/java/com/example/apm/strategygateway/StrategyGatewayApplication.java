@@ -17,7 +17,7 @@ public class StrategyGatewayApplication {
         return new ClusterGateway(hosts, egressHost, timeoutMs);
     }
 
-    /** classpath 上有 Apache HttpClient 5，RestClient 会使用它，对应 agent 的 httpclient-5.x 插件。 */
+    /** classpath 上有 Apache HttpClient 5，RestClient 会使用它。 */
     @Bean
     RestClient orderClient(RestClient.Builder builder, @Value("${order-service.url}") String url) {
         return builder.baseUrl(url).build();

@@ -6,6 +6,7 @@ import com.example.apm.common.Side;
 import org.agrona.ExpandableArrayBuffer;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class MatchingEngineTest {
@@ -74,14 +75,14 @@ class MatchingEngineTest {
     }
 
     @Test
-    void traceContextDoesNotAffectResult() {
-        MatchingEngine traced = newEngine();
-        MatchingEngine untraced = newEngine();
-        submit(traced, 1, Side.SELL, 100, 5, "1-some-trace-context");
-        submit(untraced, 1, Side.SELL, 100, 5, "");
-        submit(traced, 2, Side.BUY, 100, 3, "1-other-trace-context");
+    void trailingBytesDoNotAffectResult() {
+        MatchingEngine extended = newEngine();
+        MatchingEngine plain = newEngine();
+        submit(extended, 1, Side.SELL, 100, 5, "unknown field");
+        submit(plain, 1, Side.SELL, 100, 5, "");
+        submit(extended, 2, Side.BUY, 100, 3, "another field");
         byte[] first = out.byteArray().clone();
-        submit(untraced, 2, Side.BUY, 100, 3, "");
-        org.junit.jupiter.api.Assertions.assertArrayEquals(first, out.byteArray());
+        submit(plain, 2, Side.BUY, 100, 3, "");
+        assertArrayEquals(first, out.byteArray());
     }
 }

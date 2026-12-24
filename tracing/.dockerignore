@@ -1,0 +1,4 @@
+*
+!*/target/app.jar
+!value-log-plugin/target/value-log-plugin.jar
+!protocol-decoder/target/protocol-decoder.jar

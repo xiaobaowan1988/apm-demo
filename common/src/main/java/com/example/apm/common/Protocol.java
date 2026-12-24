@@ -10,8 +10,8 @@ import static org.agrona.BitUtil.SIZE_OF_LONG;
 /**
  * Aeron 上的二进制协议。价格、数量都是定点整数。
  *
- * <p>所有消息以 {@code [int type][long correlationId]} 开头。挂了 agent 的业务服务发送消息时，插件会在末尾
- * 附加追踪上下文（见 {@link TraceTrailer}），因此解码时不能假设消息长度等于这里的 LENGTH。
+ * <p>所有消息以 {@code [int type][long correlationId]} 开头。为了兼容以后追加的字段，解码时要忽略末尾多出的字节，
+ * 不能假设消息长度等于这里的 LENGTH。
  */
 public final class Protocol {
     public static final int NEW_ORDER = 1;

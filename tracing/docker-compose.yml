@@ -1,0 +1,121 @@
+# 叠加在业务的 docker-compose.yml 之上使用，见 README.md。相对路径以业务仓库的根目录为准。
+
+x-build: &build { context: ./tracing, dockerfile: docker/Dockerfile }
+
+# 给业务服务挂上 agent
+x-traced: &traced
+  volumes: ["agent:/skywalking/agent:ro"]
+  depends_on:
+    oap: { condition: service_healthy }
+    agent: { condition: service_completed_successfully }
+
+x-traced-env: &traced-env
+  JAVA_TOOL_OPTIONS: -javaagent:/skywalking/agent/skywalking-agent.jar
+  # agent 目录是只读并且共用的，日志写到容器自己的目录
+  SW_LOGGING_DIR: /tmp/skywalking-logs
+  SW_AGENT_COLLECTOR_BACKEND_SERVICES: oap:11800
+  SW_JDBC_TRACE_SQL_PARAMETERS: "true"
+  SW_PLUGIN_MONGODB_TRACE_PARAM: "true"
+  SW_PLUGIN_LETTUCE_TRACE_REDIS_PARAMETERS: "true"
+  SW_PLUGIN_VALUELOG_AERON_DECODER: com.example.apm.decoder.ProtocolDecoder
+  SW_PLUGIN_AERON_HANDOFF_CLASSES: com.example.apm.common.ClusterGateway$$Request
+
+# 引擎不挂 agent，运行时也不访问 OAP。这里只是为了错开启动：OAP 首次建表很吃 CPU
+x-after-oap: &after-oap
+  depends_on:
+    oap: { condition: service_healthy }
+
+# 旁路读取引擎的 Raft 日志并生成 span，每个集群一个
+x-tailer: &tailer
+  <<: *after-oap
+  image: apm-demo/trace-tailer
+  build: { <<: *build, target: app, args: { MODULE: trace-tailer } }
+  networks: [demo]
+  shm_size: 256m
+  restart: on-failure
+
+x-tailer-env: &tailer-env
+  OAP_ADDRESS: http://oap:12800
+  # 演示环境的数据总是一起清空，因此从头读。生产上应使用默认的 latest，并持久化断点文件
+  TAILER_START: earliest
+
+services:
+  # ---------- SkyWalking ----------
+  banyandb:
+    image: apache/skywalking-banyandb:0.10.2
+    command: standalone --stream-root-path /tmp/stream-data --measure-root-path /tmp/measure-data
+    networks: [demo]
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -nz 127.0.0.1 17912"]
+      interval: 5s
+      retries: 30
+
+  oap:
+    image: apache/skywalking-oap-server:10.4.0
+    networks: [demo]
+    ports: ["12800:12800"]
+    environment:
+      SW_STORAGE: banyandb
+      SW_STORAGE_BANYANDB_TARGETS: banyandb:17912
+      SW_HEALTH_CHECKER: default
+      JAVA_OPTS: -Xms1g -Xmx1g
+    depends_on:
+      banyandb: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12800 && exec 4<>/dev/tcp/127.0.0.1/11800"]
+      interval: 5s
+      retries: 80
+
+  ui:
+    image: apache/skywalking-ui:10.4.0
+    networks: [demo]
+    ports: ["8080:8080"]
+    environment:
+      SW_OAP_ADDRESS: http://oap:12800
+    depends_on:
+      oap: { condition: service_healthy }
+
+  # ---------- 业务服务：挂载 agent ----------
+  agent:
+    image: apm-demo/skywalking-agent
+    build: { <<: *build, target: agent }
+    volumes: ["agent:/shared"]
+
+  order-service:
+    <<: *traced
+    environment: { <<: *traced-env, SW_AGENT_NAME: order-service }
+
+  strategy-gateway:
+    <<: *traced
+    environment: { <<: *traced-env, SW_AGENT_NAME: strategy-gateway }
+
+  # ---------- 引擎：旁路追踪 ----------
+  matching-0: *after-oap
+  matching-1: *after-oap
+  matching-2: *after-oap
+  strategy-0: *after-oap
+
+  matching-tailer:
+    <<: *tailer
+    environment:
+      <<: *tailer-env
+      TAILER_SERVICE: matching-engine
+      CLUSTER_HOSTS: 172.30.88.11,172.30.88.12,172.30.88.13
+
+  strategy-tailer:
+    <<: *tailer
+    environment:
+      <<: *tailer-env
+      TAILER_SERVICE: strategy-engine
+      CLUSTER_HOSTS: 172.30.88.21
+
+  # 从任一节点的 Archive 查询历史输入：docker compose run --rm log-tool 172.30.88.12 --order-id 4 --book
+  log-tool:
+    image: apm-demo/log-tool
+    build: { <<: *build, target: app, args: { MODULE: log-tool } }
+    profiles: [tools]
+    networks: [demo]
+    shm_size: 256m
+
+volumes:
+  agent:

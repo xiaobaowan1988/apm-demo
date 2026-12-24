@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>com.example.apm.tracing</groupId>
+        <artifactId>tracing</artifactId>
+        <version>1.0.0</version>
+    </parent>
+    <artifactId>log-tool</artifactId>
+
+    <properties>
+        <start-class>com.example.apm.matching.LogTool</start-class>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.example.apm.tracing</groupId>
+            <artifactId>cluster-log</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.example.apm.tracing</groupId>
+            <artifactId>protocol-decoder</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>app</finalName>
+        <plugins>
+            <!-- 引擎发布的是可执行 jar，不能直接作为依赖，因此把其中的类解包后和本模块一起编译、打包 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>unpack-engine</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>unpack</goal>
+                        </goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.example.apm</groupId>
+                                    <artifactId>matching-engine</artifactId>
+                                    <version>${business.version}</version>
+                                    <includes>BOOT-INF/classes/com/**</includes>
+                                    <outputDirectory>${project.build.outputDirectory}</outputDirectory>
+                                    <overWrite>true</overWrite>
+                                    <fileMappers>
+                                        <org.codehaus.plexus.components.io.filemappers.RegExpFileMapper>
+                                            <pattern>^BOOT-INF/classes/(.*)$</pattern>
+                                            <replacement>$1</replacement>
+                                        </org.codehaus.plexus.components.io.filemappers.RegExpFileMapper>
+                                    </fileMappers>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
