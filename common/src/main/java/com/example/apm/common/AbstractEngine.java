@@ -10,29 +10,20 @@ import io.aeron.logbuffer.Header;
 import org.agrona.DirectBuffer;
 import org.agrona.ExpandableArrayBuffer;
 import org.agrona.MutableDirectBuffer;
-import org.agrona.concurrent.EpochNanoClock;
-import org.agrona.concurrent.SystemEpochNanoClock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** 撮合与策略引擎共用的部分：角色判断、计时、回报发送、快照读写。 */
+/** 撮合与策略引擎共用的部分：回报发送、快照读写。 */
 public abstract class AbstractEngine implements ClusteredService {
     private static final int EGRESS_ATTEMPTS = 100;
 
     protected final Logger log = LoggerFactory.getLogger(getClass());
     private final int messageType;
-    private final int traceLengthOffset;
-    private final EngineTracer tracer;
-    private final EpochNanoClock wallClock = new SystemEpochNanoClock();
     private final MutableDirectBuffer reply = new ExpandableArrayBuffer(4096);
     private Cluster cluster;
-    private long entityId;
-    private long outputCount;
 
-    protected AbstractEngine(int messageType, int traceLengthOffset, EngineTracer tracer) {
+    protected AbstractEngine(int messageType) {
         this.messageType = messageType;
-        this.traceLengthOffset = traceLengthOffset;
-        this.tracer = tracer;
     }
 
     /** 执行业务逻辑，必须是确定性的。返回回报长度。 */
@@ -47,31 +38,13 @@ public abstract class AbstractEngine implements ClusteredService {
         void write(DirectBuffer buffer, int length);
     }
 
-    /** 供 {@link #process} 设置要写进 span 的业务信息。 */
-    protected final void traceInfo(long entityId, long outputCount) {
-        this.entityId = entityId;
-        this.outputCount = outputCount;
-    }
-
     @Override
     public final void onSessionMessage(ClientSession session, long timestamp, DirectBuffer buffer, int offset,
                                        int length, Header header) {
         if (Protocol.type(buffer, offset) != messageType) {
             return;
         }
-        // 挂钟只用于追踪，绝不能参与业务状态
-        long receivedNs = wallClock.nanoTime();
-        long startNs = System.nanoTime();
-        int replyLength = process(buffer, offset, reply);
-        long processNs = System.nanoTime() - startNs;
-
-        send(session, replyLength);
-
-        if (cluster.role() == Cluster.Role.LEADER) {
-            int sw8Length = buffer.getShort(offset + traceLengthOffset);
-            tracer.record(buffer, offset + traceLengthOffset + Short.BYTES, sw8Length,
-                receivedNs - timestamp, processNs, header.position(), entityId, outputCount);
-        }
+        send(session, process(buffer, offset, reply));
     }
 
     /** follower 上 offer 由 Aeron 模拟为成功。有限次重试，避免慢客户端拖住整个状态机。 */
@@ -138,6 +111,5 @@ public abstract class AbstractEngine implements ClusteredService {
 
     @Override
     public void onTerminate(Cluster cluster) {
-        tracer.close();
     }
 }

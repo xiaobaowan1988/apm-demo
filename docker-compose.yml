@@ -8,6 +8,7 @@ x-java: &java
     oap: { condition: service_healthy }
 
 # Aeron 的 term buffer 放在 /dev/shm，docker 默认的 64m 不够
+# 引擎不挂 agent，运行时也不访问 OAP。depends_on 只是为了错开启动：OAP 首次建表很吃 CPU
 x-engine: &engine
   <<: *java
   shm_size: 512m
@@ -19,9 +20,20 @@ x-java-env: &java-env
   SW_PLUGIN_MONGODB_TRACE_PARAM: "true"
   SW_PLUGIN_LETTUCE_TRACE_REDIS_PARAMETERS: "true"
 
+# 旁路读取引擎的 Raft 日志并生成 span
+x-tailer: &tailer
+  <<: *java
+  image: apm-demo/trace-tailer
+  build: { context: ., dockerfile: docker/Dockerfile, target: plain, args: { MODULE: trace-tailer } }
+  shm_size: 256m
+  restart: on-failure
+
+x-tailer-env: &tailer-env
+  OAP_ADDRESS: http://oap:12800
+  # 演示环境的数据总是一起清空，因此从头读。生产上应使用默认的 latest，并持久化断点文件
+  TAILER_START: earliest
+
 x-matching-env: &matching-env
-  <<: *java-env
-  SW_AGENT_NAME: matching-engine
   CLUSTER_HOSTS: 172.30.88.11,172.30.88.12,172.30.88.13
 
 services:
@@ -49,7 +61,7 @@ services:
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12800 && exec 4<>/dev/tcp/127.0.0.1/11800"]
       interval: 5s
-      retries: 40
+      retries: 80
 
   ui:
     image: apache/skywalking-ui:10.4.0
@@ -118,23 +130,23 @@ services:
   matching-0:
     <<: *engine
     image: apm-demo/matching-engine
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: plain, args: { MODULE: matching-engine } }
     networks: { demo: { ipv4_address: 172.30.88.11 } }
-    environment: { <<: *matching-env, CLUSTER_NODE_ID: 0, SW_AGENT_INSTANCE_NAME: matching-0 }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 0 }
 
   matching-1:
     <<: *engine
     image: apm-demo/matching-engine
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: plain, args: { MODULE: matching-engine } }
     networks: { demo: { ipv4_address: 172.30.88.12 } }
-    environment: { <<: *matching-env, CLUSTER_NODE_ID: 1, SW_AGENT_INSTANCE_NAME: matching-1 }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 1 }
 
   matching-2:
     <<: *engine
     image: apm-demo/matching-engine
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: plain, args: { MODULE: matching-engine } }
     networks: { demo: { ipv4_address: 172.30.88.13 } }
-    environment: { <<: *matching-env, CLUSTER_NODE_ID: 2, SW_AGENT_INSTANCE_NAME: matching-2 }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 2 }
 
   # 从任一节点的 Archive 查询历史输入：docker compose run --rm log-tool 172.30.88.12 --order-id 4 --book
   log-tool:
@@ -142,8 +154,6 @@ services:
     profiles: [tools]
     networks: [demo]
     shm_size: 256m
-    environment:
-      JAVA_TOOL_OPTIONS: ""   # 不挂 agent
     entrypoint:
       - java
       - --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED
@@ -157,20 +167,32 @@ services:
   strategy-0:
     <<: *engine
     image: apm-demo/strategy-engine
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: strategy-engine } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: plain, args: { MODULE: strategy-engine } }
     networks: { demo: { ipv4_address: 172.30.88.21 } }
     environment:
-      <<: *java-env
-      SW_AGENT_NAME: strategy-engine
-      SW_AGENT_INSTANCE_NAME: strategy-0
       CLUSTER_NODE_ID: 0
+      CLUSTER_HOSTS: 172.30.88.21
+
+  # ---------- 引擎的追踪：每个集群一个 ----------
+  matching-tailer:
+    <<: *tailer
+    environment:
+      <<: *tailer-env
+      TAILER_SERVICE: matching-engine
+      CLUSTER_HOSTS: 172.30.88.11,172.30.88.12,172.30.88.13
+
+  strategy-tailer:
+    <<: *tailer
+    environment:
+      <<: *tailer-env
+      TAILER_SERVICE: strategy-engine
       CLUSTER_HOSTS: 172.30.88.21
 
   # ---------- 业务服务 ----------
   order-service:
     <<: *java
     image: apm-demo/order-service
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: order-service } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: traced, args: { MODULE: order-service } }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
       interval: 5s
@@ -196,7 +218,7 @@ services:
   strategy-gateway:
     <<: *java
     image: apm-demo/strategy-gateway
-    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: strategy-gateway } }
+    build: { context: ., dockerfile: docker/Dockerfile, target: traced, args: { MODULE: strategy-gateway } }
     healthcheck:
       test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082"]
       interval: 5s

@@ -8,6 +8,8 @@ client ─HTTP─> order-service ─Aeron─> matching-engine (3 节点 Raft)
                 └─Kafka(trades)─> strategy-gateway ─Aeron─> strategy-engine (Aeron Cluster)
                      ^               │  MongoDB / Redis
                      └──────HTTP─────┘  有信号时下单
+
+两个引擎的 Raft 日志 ─(Aeron Archive 回放)─> trace-tailer ─HTTP─> SkyWalking OAP
 ```
 
 ## 运行
@@ -16,7 +18,7 @@ client ─HTTP─> order-service ─Aeron─> matching-engine (3 节点 Raft)
 
 ```bash
 mvn package
-docker compose up -d --build --wait    # 等到服务就绪，4 核机器约需 2~3 分钟
+docker compose up -d --build --wait    # 等到服务就绪，4 核机器约需 3 分钟
 python3 scripts/verify.py     # 下单，并检查 trace 是否覆盖所有组件
 ```
 
@@ -29,24 +31,41 @@ SkyWalking UI：<http://localhost:8080>。下单接口的响应头 `X-Trace-Id` 
 |---|---|
 | Spring MVC 6 | agent 可选插件，需要拷进 `plugins/`（见 `docker/Dockerfile`） |
 | MySQL、Redis (Lettuce)、MongoDB、Kafka、HttpClient 5 | agent 自带插件，零代码 |
-| Aeron / Aeron Cluster | **没有官方插件**，用 `apm-toolkit-trace` 手工埋点，见下 |
+| Aeron 客户端（业务服务） | **没有官方插件**，`ClusterGateway` 用 `apm-toolkit-trace` 手工埋点 |
+| 撮合、策略引擎 | 不挂 agent、没有追踪代码，由 `trace-tailer` 旁路生成 span，见下 |
 | 日志 | `apm-toolkit-logback-1.x`，输出 trace ID 并上报 OAP |
 
-## Aeron Cluster 埋点的设计
+## 引擎的追踪：旁路读日志
 
-代码在 `common/`：`ClusterGateway`（客户端）、`AbstractEngine` 和 `EngineTracer`（集群侧）。
+引擎进程不挂 agent，没有追踪代码和依赖，不连接 OAP。唯一的改动是**消息末尾多了一个 `sw8` 字段**，引擎从不读取它；
+换成 SBE 时，在新版本 schema 的末尾加一个 var data 字段即可。
 
-1. **传播**：`sw8` 上下文作为变长尾部附在 ingress 消息里。换成 SBE 时加一个 var data 字段即可。
-2. **不影响确定性**：`sw8` 会进入 Raft 日志，但业务逻辑从不读取它；挂钟时间也只用于追踪。
-3. **不进热路径**：状态机线程只把数据拷进无锁环形缓冲区，满了就丢弃；span 由独立线程创建。
-4. **不重复**：只有 leader 记录。follower 执行同一条日志、节点重启重放日志时都不产生 span。
+`trace-tailer/` 是独立进程，每个集群一个：
+
+1. 从节点的 Archive 增量读取 Raft 日志，解析 `sw8`，通过 HTTP 把 span 上报给 OAP。
+2. span 的时间取自日志，即 leader 写入这条消息的时间，与何时读取无关。
+3. 只读取**多数节点都已落盘**的部分，避免把切主时会被回滚的消息当成已执行。
+4. 上报成功后才保存断点。引擎节点、OAP 或 tailer 自身故障只会造成延迟，恢复后接着读。
+
+| 环境变量 | 说明 |
+|---|---|
+| `CLUSTER_HOSTS` | 集群全部节点，逗号分隔 |
+| `TAILER_SERVICE` | SkyWalking 中显示的服务名 |
+| `OAP_ADDRESS` | 如 `http://oap:12800` |
+| `TAILER_START` | 没有断点时从哪里开始：`latest`（默认）或 `earliest` |
+| `TAILER_CHECKPOINT` | 断点文件路径，生产上要放在持久化的卷里 |
+| `TAILER_INTERVAL_MS` | 读取间隔，默认 1000 |
 
 ### 需要知道的限制
 
-- **SkyWalking 的时间精度是毫秒**。引擎 span 的长度没有参考价值，要看 tag：
-  `process.us`（状态机处理耗时）和 `consensus.us`（leader 写入日志到状态机收到，依赖同机时钟）。
-  追踪适合定位单笔慢请求；P99.9 之类的延迟分布应另用 HdrHistogram。
-- 节点被 kill 时，最后一两秒尚未上报的 span 会丢失。
+- **看不到引擎的处理耗时**，日志里没有。引擎 span 的长度总是 0，它只说明这条消息在何时进入日志。
+  往返耗时看客户端的 `Aeron/...` Exit span；引擎内部的延迟应在引擎里用 HdrHistogram 之类的工具统计。
+- **看不到引擎的输出**。回报在业务侧的 `Aeron RECEIVE` 日志里，也可以用 `LogTool` 重放得到。
+- span 时间来自 leader 的时钟，与业务服务不在同一台机器时要做时钟同步。
+- 断点文件丢失且 `TAILER_START=earliest` 时，历史 span 会重复，OAP 不会去重。用 `latest` 则会跳过中间的部分。
+- 回放会占用目标节点的 Archive、磁盘和网络。日志清理得比 tailer 读取更快时，被清理部分的 span 会丢失，并输出错误日志。
+- tailer 自带一个 MediaDriver，空闲时在测试机上也会占用约 0.4 个核，不要和 leader 部署在同一台机器上。
+- OAP 不可用时，业务服务的 agent 默认会停止创建 trace，这期间的消息不带 `sw8`，引擎侧也就没有 span。
 - leader 切换期间（默认心跳超时 10 秒）下单会返回 504，订单标记为 `UNKNOWN`。它可能已成交，生产环境需要对账。
 - MySQL 提交与 Kafka 发送不是原子的，生产环境应使用 outbox。
 
@@ -105,7 +124,7 @@ docker compose run --rm log-tool 172.30.88.21          # 策略集群，只列�
 
 ## 用到生产之前
 
-- **采样**：在入口服务设置 `SW_AGENT_SAMPLE`（每 3 秒最多 N 条）。未采样的请求不带 `sw8`，引擎侧会直接跳过。
+- **采样**：在入口服务设置 `SW_AGENT_SAMPLE`（每 3 秒最多 N 条）。未采样的请求不带 `sw8`，tailer 会直接跳过。
 - **关闭参数采集**：compose 里为了演示打开了 SQL、Redis、MongoDB 的参数记录，会把业务数据写进追踪系统。
 - demo 中的 `ThreadingMode.SHARED` 和 Backoff 空转策略是为了省 CPU，低延迟部署要改成独占线程和绑核。
 - 这里追踪的是客户端视角的调用。MySQL、Redis、MongoDB、Kafka 服务端自身的指标，需要另外用 exporter + OpenTelemetry Collector 接入 OAP。

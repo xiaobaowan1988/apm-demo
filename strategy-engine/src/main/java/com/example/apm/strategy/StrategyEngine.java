@@ -2,7 +2,6 @@ package com.example.apm.strategy;
 
 import com.example.apm.common.AbstractEngine;
 import com.example.apm.common.ClusterNode;
-import com.example.apm.common.EngineTracer;
 import com.example.apm.common.Protocol;
 import com.example.apm.common.Protocol.Signal;
 import com.example.apm.common.Protocol.TradeTick;
@@ -23,8 +22,8 @@ public final class StrategyEngine extends AbstractEngine {
 
     private final TreeMap<Integer, Long> emaBySymbol = new TreeMap<>();
 
-    StrategyEngine(EngineTracer tracer) {
-        super(Protocol.TRADE_TICK, TradeTick.TRACE_LENGTH, tracer);
+    StrategyEngine() {
+        super(Protocol.TRADE_TICK);
     }
 
     @Override
@@ -39,7 +38,6 @@ public final class StrategyEngine extends AbstractEngine {
 
         boolean triggered = !fromStrategy && Math.abs(deviation) * THRESHOLD_DIVISOR >= ema;
         long qty = triggered ? in.getLong(offset + TradeTick.QTY) : 0;
-        traceInfo(in.getLong(offset + TradeTick.TRADE_ID), triggered ? 1 : 0);
         return Signal.encode(reply, Protocol.correlationId(in, offset),
             deviation > 0 ? Side.SELL : Side.BUY, price, qty);
     }
@@ -60,6 +58,6 @@ public final class StrategyEngine extends AbstractEngine {
     }
 
     public static void main(String[] args) {
-        ClusterNode.run(new StrategyEngine(new EngineTracer("Aeron/strategy/TradeTick", "trade.id", "signals")));
+        ClusterNode.run(new StrategyEngine());
     }
 }

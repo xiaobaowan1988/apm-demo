@@ -1,6 +1,5 @@
 package com.example.apm.matching;
 
-import com.example.apm.common.EngineTracer;
 import com.example.apm.common.Protocol.ExecutionReport;
 import com.example.apm.common.Protocol.NewOrder;
 import com.example.apm.common.Side;
@@ -14,7 +13,7 @@ class MatchingEngineTest {
     private final ExpandableArrayBuffer out = new ExpandableArrayBuffer();
 
     private static MatchingEngine newEngine() {
-        return new MatchingEngine(new EngineTracer("test", "id", "out"));
+        return new MatchingEngine();
     }
 
     private void submit(MatchingEngine engine, long orderId, Side side, long price, long qty, String sw8) {

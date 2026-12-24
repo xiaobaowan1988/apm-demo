@@ -17,6 +17,13 @@
         <dependency>
             <groupId>com.example.apm</groupId>
             <artifactId>common</artifactId>
+            <!-- 引擎不挂 agent，也不带任何追踪依赖 -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.skywalking</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

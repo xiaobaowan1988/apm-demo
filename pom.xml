@@ -19,6 +19,7 @@
         <module>order-service</module>
         <module>matching-engine</module>
         <module>strategy-engine</module>
+        <module>trace-tailer</module>
         <module>strategy-gateway</module>
     </modules>
 

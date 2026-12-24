@@ -25,7 +25,7 @@ import java.util.StringJoiner;
 public final class ClusterNode {
     private static final Logger LOG = LoggerFactory.getLogger(ClusterNode.class);
 
-    private static final int ARCHIVE_PORT = 9001;
+    static final int ARCHIVE_PORT = 9001;
     private static final int INGRESS_PORT = 9002;
     private static final int CONSENSUS_PORT = 9003;
     private static final int LOG_PORT = 9004;
@@ -104,7 +104,7 @@ public final class ClusterNode {
             .clusterMemberId(nodeId)
             .clusterMembers(clusterMembers(hosts))
             .clusterDir(new File(baseDir, "cluster"))
-            // 纳秒时钟：日志时间戳可用来度量共识耗时（毫秒精度不够）
+            // 纳秒时钟：日志时间戳会作为引擎 span 的时间，见 trace-tailer
             .clusterClock(new NanosecondClusterClock())
             .ingressChannel("aeron:udp?term-length=64k")
             .logChannel(new ChannelUriStringBuilder()

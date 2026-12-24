@@ -2,7 +2,6 @@ package com.example.apm.matching;
 
 import com.example.apm.common.AbstractEngine;
 import com.example.apm.common.ClusterNode;
-import com.example.apm.common.EngineTracer;
 import com.example.apm.common.Protocol;
 import com.example.apm.common.Protocol.ExecutionReport;
 import com.example.apm.common.Protocol.NewOrder;
@@ -23,8 +22,8 @@ public final class MatchingEngine extends AbstractEngine {
     private long nextTradeId = 1;
     private int tradeCount;
 
-    MatchingEngine(EngineTracer tracer) {
-        super(Protocol.NEW_ORDER, NewOrder.TRACE_LENGTH, tracer);
+    MatchingEngine() {
+        super(Protocol.NEW_ORDER);
     }
 
     @Override
@@ -39,7 +38,6 @@ public final class MatchingEngine extends AbstractEngine {
             in.getLong(offset + NewOrder.QTY),
             (makerOrderId, price, qty) ->
                 ExecutionReport.encodeTrade(reply, tradeCount++, nextTradeId++, makerOrderId, price, qty));
-        traceInfo(orderId, tradeCount);
         return ExecutionReport.encodeResult(reply, remaining, tradeCount);
     }
 
@@ -82,6 +80,6 @@ public final class MatchingEngine extends AbstractEngine {
     }
 
     public static void main(String[] args) {
-        ClusterNode.run(new MatchingEngine(new EngineTracer("Aeron/matching/NewOrder", "order.id", "trades")));
+        ClusterNode.run(new MatchingEngine());
     }
 }

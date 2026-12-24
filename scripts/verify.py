@@ -104,7 +104,7 @@ def print_tree(spans):
 
     def walk(s, depth):
         tags = {t["key"]: t["value"] for t in s["tags"]}
-        extra = " ".join(f"{k}={tags[k]}" for k in ("consensus.us", "process.us", "trades", "signals") if k in tags)
+        extra = " ".join(f"{k}={tags[k]}" for k in ("cluster.log_position", "message") if k in tags)
         print(f"  {'  ' * depth}{s['endpointName']}  [{s['serviceCode']} {s['type']} {s['component']} "
               f"{s['endTime'] - s['startTime']}ms] {extra}{' ERROR' if s['isError'] else ''}")
         for child in sorted(children.get((s["segmentId"], s["spanId"]), []), key=lambda c: c["startTime"]):
@@ -113,6 +113,17 @@ def print_tree(spans):
     for root in roots:
         walk(root, 0)
     return len(roots)
+
+
+def engine_times_are_plausible(spans):
+    """引擎 span 是事后生成的，确认它用的是写入日志的时间。跨主机部署时会受时钟偏差影响。"""
+    by_id = {(s["segmentId"], s["spanId"]): s for s in spans}
+    engine_spans = [s for s in spans if s["serviceCode"].endswith("-engine")]
+    for s in engine_spans:
+        parent = by_id.get((s["refs"][0]["parentSegmentId"], s["refs"][0]["parentSpanId"]))
+        if not parent or not parent["startTime"] <= s["startTime"] <= parent["endTime"]:
+            return False
+    return bool(engine_spans)
 
 
 def checks(spans):
@@ -136,6 +147,7 @@ def checks(spans):
         "Redis (strategy-gateway)": has("strategy-gateway", "Lettuce"),
         "策略引擎 (strategy-engine)": bool(engine("strategy-engine")),
         "策略单回到撮合（共 2 笔委托）": len(engine("matching-engine")) == 2,
+        "引擎 span 的时间落在客户端调用之内": engine_times_are_plausible(spans),
         "没有错误 span": not any(s["isError"] for s in spans),
     }
 

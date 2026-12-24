@@ -1,6 +1,5 @@
 package com.example.apm.strategy;
 
-import com.example.apm.common.EngineTracer;
 import com.example.apm.common.Protocol.Signal;
 import com.example.apm.common.Protocol.TradeTick;
 import com.example.apm.common.Side;
@@ -12,7 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class StrategyEngineTest {
     private final ExpandableArrayBuffer in = new ExpandableArrayBuffer();
     private final ExpandableArrayBuffer out = new ExpandableArrayBuffer();
-    private final StrategyEngine engine = new StrategyEngine(new EngineTracer("test", "id", "out"));
+    private final StrategyEngine engine = new StrategyEngine();
 
     private long signalQty(StrategyEngine target, long price, boolean fromStrategy) {
         TradeTick.encode(in, 1, 1, 1, price, 7, fromStrategy, "");
@@ -39,7 +38,7 @@ class StrategyEngineTest {
     @Test
     void snapshotRestoresAverage() {
         signalQty(engine, 10_000, false);
-        StrategyEngine restored = new StrategyEngine(new EngineTracer("test", "id", "out"));
+        StrategyEngine restored = new StrategyEngine();
         engine.writeSnapshot((buffer, length) -> restored.readSnapshotRecord(buffer, 0));
         assertEquals(7, signalQty(restored, 10_300, false));
     }
