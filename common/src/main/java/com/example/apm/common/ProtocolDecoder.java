@@ -11,7 +11,7 @@ import java.util.StringJoiner;
 /**
  * 把二进制消息转成可读文本，供日志查询工具和 value-log 插件使用。
  *
- * <p>插件通过反射按方法名和签名调用这三个静态方法（配置项 plugin.valuelog.aeron_decoder），修改时要同步。
+ * <p>插件通过反射按方法名和签名调用这两个静态方法（配置项 plugin.valuelog.aeron_decoder），修改时要同步。
  */
 public final class ProtocolDecoder {
     private ProtocolDecoder() {
@@ -52,17 +52,6 @@ public final class ProtocolDecoder {
                 + ", price=" + buffer.getLong(trade + 16) + ", qty=" + buffer.getLong(trade + 24) + "}");
         }
         return trades.toString();
-    }
-
-    /** 消息携带的追踪上下文，没有时返回空串。 */
-    public static String sw8(DirectBuffer buffer, int offset, int length) {
-        int lengthOffset = switch (Protocol.type(buffer, offset)) {
-            case Protocol.NEW_ORDER -> NewOrder.TRACE_LENGTH;
-            case Protocol.TRADE_TICK -> TradeTick.TRACE_LENGTH;
-            default -> -1;
-        };
-        return lengthOffset < 0 ? "" : buffer.getStringWithoutLengthAscii(
-            offset + lengthOffset + Short.BYTES, buffer.getShort(offset + lengthOffset));
     }
 
     /** 请求与响应使用相同的值。 */

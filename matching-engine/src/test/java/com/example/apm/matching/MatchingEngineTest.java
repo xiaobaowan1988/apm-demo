@@ -16,8 +16,9 @@ class MatchingEngineTest {
         return new MatchingEngine();
     }
 
-    private void submit(MatchingEngine engine, long orderId, Side side, long price, long qty, String sw8) {
-        NewOrder.encode(in, orderId, orderId, 1, side, price, qty, sw8);
+    private void submit(MatchingEngine engine, long orderId, Side side, long price, long qty, String trailer) {
+        int length = NewOrder.encode(in, orderId, orderId, 1, side, price, qty);
+        in.putStringWithoutLengthAscii(length, trailer);
         engine.process(in, 0, out);
     }
 

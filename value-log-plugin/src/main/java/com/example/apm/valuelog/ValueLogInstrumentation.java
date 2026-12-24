@@ -60,10 +60,14 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
 
                 @Override
                 public boolean isOverrideArgs() {
-                    return false;
+                    return overrideArguments();
                 }
             }
         };
+    }
+
+    protected boolean overrideArguments() {
+        return false;
     }
 
     /** 客户端预编译语句，以及批量执行。 */
@@ -115,6 +119,11 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
         public AeronOffer() {
             super("io.aeron.cluster.client.AeronCluster", "aeron.AeronOfferInterceptor",
                 named("offer").and(takesArguments(3)));
+        }
+
+        @Override
+        protected boolean overrideArguments() {
+            return true;
         }
     }
 

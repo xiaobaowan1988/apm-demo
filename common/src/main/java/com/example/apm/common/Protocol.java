@@ -6,15 +6,12 @@ import org.agrona.MutableDirectBuffer;
 import static org.agrona.BitUtil.SIZE_OF_BYTE;
 import static org.agrona.BitUtil.SIZE_OF_INT;
 import static org.agrona.BitUtil.SIZE_OF_LONG;
-import static org.agrona.BitUtil.SIZE_OF_SHORT;
 
 /**
  * Aeron 上的二进制协议。价格、数量都是定点整数。
  *
- * <p>所有消息以 {@code [int type][long correlationId]} 开头。进入集群的消息以
- * {@code [short traceLength][sw8 ascii]} 结尾：追踪上下文随消息进入 Raft 日志，但它只是
- * 不透明的附加数据，<b>业务状态绝不能依赖它</b>，否则会破坏状态机的确定性。
- * traceLength 为 0 表示该请求没有被采样。
+ * <p>所有消息以 {@code [int type][long correlationId]} 开头。挂了 agent 的业务服务发送消息时，插件会在末尾
+ * 附加追踪上下文（见 {@link TraceTrailer}），因此解码时不能假设消息长度等于这里的 LENGTH。
  */
 public final class Protocol {
     public static final int NEW_ORDER = 1;
@@ -43,11 +40,6 @@ public final class Protocol {
         return BODY_OFFSET;
     }
 
-    private static int putTrace(MutableDirectBuffer buffer, int index, String sw8) {
-        buffer.putShort(index, (short) sw8.length());
-        return index + SIZE_OF_SHORT + buffer.putStringWithoutLengthAscii(index + SIZE_OF_SHORT, sw8);
-    }
-
     /** 网关 -> 撮合。 */
     public static final class NewOrder {
         public static final int ORDER_ID = BODY_OFFSET;
@@ -55,21 +47,20 @@ public final class Protocol {
         public static final int QTY = PRICE + SIZE_OF_LONG;
         public static final int SYMBOL_ID = QTY + SIZE_OF_LONG;
         public static final int SIDE = SYMBOL_ID + SIZE_OF_INT;
-        public static final int TRACE_LENGTH = SIDE + SIZE_OF_BYTE;
-        public static final int TRACE = TRACE_LENGTH + SIZE_OF_SHORT;
+        public static final int LENGTH = SIDE + SIZE_OF_BYTE;
 
         private NewOrder() {
         }
 
         public static int encode(MutableDirectBuffer buffer, long correlationId, long orderId, int symbolId,
-                                 Side side, long price, long qty, String sw8) {
+                                 Side side, long price, long qty) {
             putHeader(buffer, NEW_ORDER, correlationId);
             buffer.putLong(ORDER_ID, orderId);
             buffer.putLong(PRICE, price);
             buffer.putLong(QTY, qty);
             buffer.putInt(SYMBOL_ID, symbolId);
             buffer.putByte(SIDE, side.code());
-            return putTrace(buffer, TRACE_LENGTH, sw8);
+            return LENGTH;
         }
     }
 
@@ -113,21 +104,20 @@ public final class Protocol {
         public static final int SYMBOL_ID = QTY + SIZE_OF_LONG;
         /** 1 表示成交由策略自己的订单产生，策略不能对它再次发出信号，否则会自激。 */
         public static final int FROM_STRATEGY = SYMBOL_ID + SIZE_OF_INT;
-        public static final int TRACE_LENGTH = FROM_STRATEGY + SIZE_OF_BYTE;
-        public static final int TRACE = TRACE_LENGTH + SIZE_OF_SHORT;
+        public static final int LENGTH = FROM_STRATEGY + SIZE_OF_BYTE;
 
         private TradeTick() {
         }
 
         public static int encode(MutableDirectBuffer buffer, long correlationId, long tradeId, int symbolId,
-                                 long price, long qty, boolean fromStrategy, String sw8) {
+                                 long price, long qty, boolean fromStrategy) {
             putHeader(buffer, TRADE_TICK, correlationId);
             buffer.putLong(TRADE_ID, tradeId);
             buffer.putLong(PRICE, price);
             buffer.putLong(QTY, qty);
             buffer.putInt(SYMBOL_ID, symbolId);
             buffer.putByte(FROM_STRATEGY, (byte) (fromStrategy ? 1 : 0));
-            return putTrace(buffer, TRACE_LENGTH, sw8);
+            return LENGTH;
         }
     }
 

@@ -204,6 +204,7 @@ services:
       <<: *java-env
       SW_AGENT_NAME: order-service
       SW_PLUGIN_VALUELOG_AERON_DECODER: com.example.apm.common.ProtocolDecoder
+      SW_PLUGIN_AERON_HANDOFF_CLASSES: com.example.apm.common.ClusterGateway$$Request
       MYSQL_HOST: mysql
       REDIS_HOST: redis
       KAFKA_SERVERS: kafka:9092
@@ -229,6 +230,7 @@ services:
       <<: *java-env
       SW_AGENT_NAME: strategy-gateway
       SW_PLUGIN_VALUELOG_AERON_DECODER: com.example.apm.common.ProtocolDecoder
+      SW_PLUGIN_AERON_HANDOFF_CLASSES: com.example.apm.common.ClusterGateway$$Request
       REDIS_HOST: redis
       MONGO_HOST: mongo
       KAFKA_SERVERS: kafka:9092

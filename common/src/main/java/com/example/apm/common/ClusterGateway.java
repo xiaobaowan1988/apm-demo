@@ -13,9 +13,6 @@ import org.agrona.MutableDirectBuffer;
 import org.agrona.concurrent.BackoffIdleStrategy;
 import org.agrona.concurrent.IdleStrategy;
 import org.agrona.concurrent.UnsafeBuffer;
-import org.apache.skywalking.apm.toolkit.trace.ActiveSpan;
-import org.apache.skywalking.apm.toolkit.trace.ContextCarrierRef;
-import org.apache.skywalking.apm.toolkit.trace.Tracer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,7 +30,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * 业务线程到 Aeron Cluster 的同步请求/响应网关。
  *
  * <p>AeronCluster 客户端不是线程安全的，因此由单个线程独占，业务线程只负责入队并等待结果。
- * Exit span 在业务线程上创建和结束，其耗时就是真实的“入队 + 共识 + 处理 + 回报”往返时间。
  */
 public final class ClusterGateway implements AutoCloseable, EgressListener {
     private static final Logger LOG = LoggerFactory.getLogger(ClusterGateway.class);
@@ -42,7 +38,7 @@ public final class ClusterGateway implements AutoCloseable, EgressListener {
 
     @FunctionalInterface
     public interface Encoder {
-        int encode(MutableDirectBuffer buffer, long correlationId, String sw8);
+        int encode(MutableDirectBuffer buffer, long correlationId);
     }
 
     private record Request(long correlationId, DirectBuffer message, int length, long deadlineNs) {
@@ -75,31 +71,23 @@ public final class ClusterGateway implements AutoCloseable, EgressListener {
         this.thread = Thread.ofPlatform().name("cluster-gateway").start(this::run);
     }
 
-    public DirectBuffer call(String operation, Encoder encoder) throws TimeoutException {
-        ContextCarrierRef carrier = new ContextCarrierRef();
-        Tracer.createExitSpan(operation, carrier, peer);
+    public DirectBuffer call(Encoder encoder) throws TimeoutException {
         long correlationId = nextCorrelationId.incrementAndGet();
         try {
             ExpandableArrayBuffer buffer = new ExpandableArrayBuffer(512);
-            int length = encoder.encode(buffer, correlationId, Sw8.read(carrier));
+            int length = encoder.encode(buffer, correlationId);
             CompletableFuture<DirectBuffer> future = new CompletableFuture<>();
             pending.put(correlationId, future);
             queue.add(new Request(correlationId, buffer, length,
                 System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)));
             return future.get(timeoutMs, TimeUnit.MILLISECONDS);
-        } catch (TimeoutException e) {
-            ActiveSpan.error(e);
-            throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            ActiveSpan.error(e);
             throw new IllegalStateException("interrupted while waiting for cluster", e);
         } catch (ExecutionException e) {
-            ActiveSpan.error(e.getCause());
             throw new IllegalStateException(e.getCause());
         } finally {
             pending.remove(correlationId);
-            Tracer.stopSpan();
         }
     }
 

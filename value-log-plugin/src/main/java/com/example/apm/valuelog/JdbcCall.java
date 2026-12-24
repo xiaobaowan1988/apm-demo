@@ -13,6 +13,10 @@ import java.util.Map;
 
 /** 一次 SQL 执行；若产生结果集，则挂在结果集的动态字段上，随业务代码的读取收集行。 */
 final class JdbcCall {
+    static {
+        PluginConfigs.load();
+    }
+
     private static final String SYSTEM = "MySQL";
 
     final ValueLog log = new ValueLog(SYSTEM);

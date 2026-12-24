@@ -10,6 +10,11 @@
     <artifactId>order-service</artifactId>
 
     <dependencies>
+        <!-- 只用于在响应头里返回 trace ID，去掉不影响追踪 -->
+        <dependency>
+            <groupId>org.apache.skywalking</groupId>
+            <artifactId>apm-toolkit-trace</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.example.apm</groupId>
             <artifactId>common</artifactId>

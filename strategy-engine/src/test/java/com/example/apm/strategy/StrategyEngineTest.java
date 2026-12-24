@@ -14,7 +14,7 @@ class StrategyEngineTest {
     private final StrategyEngine engine = new StrategyEngine();
 
     private long signalQty(StrategyEngine target, long price, boolean fromStrategy) {
-        TradeTick.encode(in, 1, 1, 1, price, 7, fromStrategy, "");
+        TradeTick.encode(in, 1, 1, 1, price, 7, fromStrategy);
         target.process(in, 0, out);
         return out.getLong(Signal.QTY);
     }

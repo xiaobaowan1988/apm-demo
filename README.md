@@ -31,18 +31,49 @@ SkyWalking UI：<http://localhost:8080>。下单接口的响应头 `X-Trace-Id` 
 |---|---|
 | Spring MVC 6 | agent 可选插件，需要拷进 `plugins/`（见 `docker/Dockerfile`） |
 | MySQL、Redis (Lettuce)、MongoDB、Kafka、HttpClient 5 | agent 自带插件，零代码 |
-| Aeron 客户端（业务服务） | **没有官方插件**，`ClusterGateway` 用 `apm-toolkit-trace` 手工埋点 |
+| Aeron 客户端（业务服务） | **没有官方插件**，用自研的 `value-log-plugin`，业务代码零改动，见下 |
 | 撮合、策略引擎 | 不挂 agent、没有追踪代码，由 `trace-tailer` 旁路生成 span，见下 |
 | 日志 | `apm-toolkit-logback-1.x`，输出 trace ID 并上报 OAP |
 
+## 业务服务的 Aeron 追踪：agent 插件
+
+插件拦截 `AeronCluster.offer` 和收到回报的入口，为每次调用创建 Exit span，并把 `sw8` 附加到消息末尾：
+
+```
+[业务消息，一个字节不变][sw8][short 长度][int 标记]
+```
+
+读取方从末尾识别标记，因此插件和 `trace-tailer` 都不需要了解业务协议；没有 trace 的消息不附加任何内容。
+
+| 环境变量 | 说明 |
+|---|---|
+| `SW_PLUGIN_AERON_TRACE` | 是否追踪，默认 `true` |
+| `SW_PLUGIN_AERON_HANDOFF_CLASSES` | 由其他线程代为发送时，填请求对象的类名，逗号分隔 |
+| `SW_PLUGIN_AERON_TIMEOUT_MS` | 等待回报的上限，默认 10000 |
+| `SW_PLUGIN_VALUELOG_AERON_DECODER` | 解码类，用来匹配请求和回报。不配置时 span 只到发送成功为止 |
+
+**业务线程直接调用 `offer`** 时不需要配置。**交给另一个线程发送**时，插件要知道哪个对象在线程间传递，并要求它：
+
+1. 在业务线程上创建；
+2. 构造参数里包含之后传给 `offer` 的那个 `DirectBuffer` 对象。
+
+本 demo 中是 `com.example.apm.common.ClusterGateway$Request`（compose 文件里 `$` 要写成 `$$`）。
+如果业务是在发送线程上才编码，或者经过环形缓冲区拷贝，就不满足这两个条件，此时没有 Aeron span，消息照常发送。
+
+- 接收方必须允许消息末尾有多余字节。会校验总长度、或在一条消息里打包多笔业务的协议不能直接使用。
+- 每条带 trace 的消息会多一次拷贝，并增加约 300 字节，它们也会写入 Raft 日志。放不下时按原样发送，不附加。
+- 超过等待上限仍没有回报时，span 会带上 `cluster.result=no reply`；一直没能发出的是 `not sent`，并标记为错误。
+  在此之前，所在服务的这段 trace 不会上报。
+- 只支持 `offer(buffer, offset, length)`，不支持 `tryClaim` 和 `offer(DirectBufferVector[])`。
+
 ## 引擎的追踪：旁路读日志
 
-引擎进程不挂 agent，没有追踪代码和依赖，不连接 OAP。唯一的改动是**消息末尾多了一个 `sw8` 字段**，引擎从不读取它；
-换成 SBE 时，在新版本 schema 的末尾加一个 var data 字段即可。
+引擎进程不挂 agent，没有追踪代码和依赖，不连接 OAP。唯一的影响是**收到的消息末尾多了一段追踪数据**，
+引擎从不读取它，但必须能容忍它存在。
 
 `trace-tailer/` 是独立进程，每个集群一个：
 
-1. 从节点的 Archive 增量读取 Raft 日志，解析 `sw8`，通过 HTTP 把 span 上报给 OAP。
+1. 从节点的 Archive 增量读取 Raft 日志，解析末尾的 `sw8`，通过 HTTP 把 span 上报给 OAP。
 2. span 的时间取自日志，即 leader 写入这条消息的时间，与何时读取无关。
 3. 只读取**多数节点都已落盘**的部分，避免把切主时会被回滚的消息当成已执行。
 4. 上报成功后才保存断点。引擎节点、OAP 或 tailer 自身故障只会造成延迟，恢复后接着读。
@@ -97,8 +128,8 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 - **拦截点不能和自带插件重叠**：两个插件拦截同一个方法时只有一个生效，另一个会静默失效。
   因此这里选用了更底层的内部方法，升级 agent 或驱动后要重跑 `scripts/verify.py`。
   已验证的版本：Connector/J 9.7.0、Lettuce 6.6.0、MongoDB driver 5.5.2。
-- **Aeron 消息是二进制的**，需要提供一个解码类，包含 `describe`、`sw8`、`correlationId` 三个静态方法，
-  参考 `ProtocolDecoder`。不配置或加载失败时输出十六进制，并且无法关联 trace。
+- **Aeron 消息是二进制的**，需要提供一个解码类，包含 `describe`、`correlationId` 两个静态方法，
+  参考 `ProtocolDecoder`。不配置或加载失败时输出十六进制，并且回报无法关联 trace。
   只覆盖 `offer(buffer, offset, length)`，用 `tryClaim` 或 `offer(DirectBufferVector[])` 发送的不会被记录。
 - **脱敏靠关键词**：语句、key 或内容里出现敏感词，整条的值都替换为 `***`。没有写列名的
   `INSERT INTO t VALUES (?, ?)` 识别不出来；手机号、证件号等需要自行补充关键词。

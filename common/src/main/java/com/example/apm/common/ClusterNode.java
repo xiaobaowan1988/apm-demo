@@ -44,7 +44,7 @@ public final class ClusterNode {
         return joiner.toString();
     }
 
-    /** SkyWalking 中表示该集群的 peer 地址。 */
+    /** 日志中表示该集群的地址。 */
     static String peer(String hosts) {
         return hosts.replace(",", ":" + INGRESS_PORT + ",") + ":" + INGRESS_PORT;
     }

@@ -2,6 +2,7 @@ package com.example.apm.tailer;
 
 import com.example.apm.common.Protocol;
 import com.example.apm.common.ProtocolDecoder;
+import com.example.apm.common.TraceTrailer;
 import org.agrona.DirectBuffer;
 
 import java.nio.charset.StandardCharsets;
@@ -21,7 +22,7 @@ record EngineSegment(String traceId, String traceSegmentId, String service, Stri
     /** 没有携带 trace 上下文（例如未采样）时返回 null。 */
     static EngineSegment of(String service, long position, long timestampNs, long sessionId,
                             DirectBuffer buffer, int offset, int length) {
-        String sw8 = ProtocolDecoder.sw8(buffer, offset, length);
+        String sw8 = TraceTrailer.read(buffer, offset, length);
         if (sw8.isEmpty()) {
             return null;
         }

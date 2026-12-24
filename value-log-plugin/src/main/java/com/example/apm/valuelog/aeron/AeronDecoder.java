@@ -1,5 +1,6 @@
 package com.example.apm.valuelog.aeron;
 
+import com.example.apm.valuelog.PluginConfigs;
 import com.example.apm.valuelog.ValueLogConfig.Plugin;
 import org.agrona.DirectBuffer;
 import org.apache.skywalking.apm.agent.core.logging.api.LogManager;
@@ -8,21 +9,24 @@ import java.lang.reflect.Method;
 
 /**
  * 按配置加载业务协议的解码类；它可以在业务 classpath 上，也可以单独打成 jar 放进 agent 的 plugins 目录。
- * 没有配置或加载失败时输出十六进制，此时无法关联 trace。
+ * 没有配置或加载失败时输出十六进制，此时无法匹配回报，span 只到发送成功为止。
  */
 final class AeronDecoder {
+    static {
+        PluginConfigs.load();
+    }
+
     static final AeronDecoder INSTANCE = new AeronDecoder(Plugin.ValueLog.AERON_DECODER);
 
     private final Method describe;
-    private final Method sw8;
     private final Method correlationId;
 
     private AeronDecoder(String className) {
-        Method[] methods = new Method[3];
+        Method[] methods = new Method[2];
         if (className != null && !className.trim().isEmpty()) {
             try {
                 Class<?> type = Class.forName(className.trim(), true, AeronDecoder.class.getClassLoader());
-                String[] names = {"describe", "sw8", "correlationId"};
+                String[] names = {"describe", "correlationId"};
                 Method[] found = new Method[names.length];
                 for (int i = 0; i < names.length; i++) {
                     found[i] = type.getMethod(names[i], DirectBuffer.class, int.class, int.class);
@@ -34,8 +38,7 @@ final class AeronDecoder {
             }
         }
         describe = methods[0];
-        sw8 = methods[1];
-        correlationId = methods[2];
+        correlationId = methods[1];
     }
 
     boolean isConfigured() {
@@ -54,8 +57,14 @@ final class AeronDecoder {
         return hex.toString();
     }
 
-    String sw8(DirectBuffer buffer, int offset, int length) throws ReflectiveOperationException {
-        return sw8 == null ? "" : (String) sw8.invoke(null, buffer, offset, length);
+    /** 取 describe 输出中 { 之前的消息类型作为 span 名称。 */
+    String operation(DirectBuffer buffer, int offset, int length) throws ReflectiveOperationException {
+        if (describe == null) {
+            return "Aeron/offer";
+        }
+        String text = describe(buffer, offset, length);
+        int end = text.indexOf('{');
+        return "Aeron/" + (end > 0 ? text.substring(0, end) : "offer");
     }
 
     long correlationId(DirectBuffer buffer, int offset, int length) throws ReflectiveOperationException {

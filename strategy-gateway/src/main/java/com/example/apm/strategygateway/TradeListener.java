@@ -51,9 +51,9 @@ public class TradeListener {
         String symbol = trade.get("symbol").asText();
         mongo.save(Document.parse(message).append("_id", tradeId), "trade_ticks");
 
-        DirectBuffer reply = strategy.call("Aeron/strategy/TradeTick", (buffer, correlationId, sw8) ->
+        DirectBuffer reply = strategy.call((buffer, correlationId) ->
             TradeTick.encode(buffer, correlationId, tradeId, Symbols.idOf(symbol), trade.get("price").asLong(),
-                trade.get("qty").asLong(), STRATEGY.equals(trade.get("source").asText()), sw8));
+                trade.get("qty").asLong(), STRATEGY.equals(trade.get("source").asText())));
         long qty = reply.getLong(Signal.QTY);
         if (qty > 0) {
             placeOrder(tradeId, symbol, Side.of(reply.getByte(Signal.SIDE)), reply.getLong(Signal.PRICE), qty);

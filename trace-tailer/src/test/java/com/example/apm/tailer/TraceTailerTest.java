@@ -25,7 +25,13 @@ class TraceTailerTest {
     }
 
     private EngineSegment segment(String sw8) {
-        int length = NewOrder.encode(buffer, 7, 42, 1, Side.SELL, 100, 5, sw8);
+        int length = NewOrder.encode(buffer, 7, 42, 1, Side.SELL, 100, 5);
+        if (!sw8.isEmpty()) {
+            length += buffer.putStringWithoutLengthAscii(length, sw8);
+            buffer.putShort(length, (short) sw8.length());
+            buffer.putInt(length + 2, 0x38575340);
+            length += 6;
+        }
         return EngineSegment.of("matching-engine", 704, 1_700_000_000_123_456_789L, 3, buffer, 0, length);
     }
 

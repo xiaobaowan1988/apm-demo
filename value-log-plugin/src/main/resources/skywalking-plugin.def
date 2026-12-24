@@ -6,3 +6,4 @@ value-log=com.example.apm.valuelog.ValueLogInstrumentation$Lettuce
 value-log=com.example.apm.valuelog.ValueLogInstrumentation$Mongo
 value-log=com.example.apm.valuelog.ValueLogInstrumentation$AeronOffer
 value-log=com.example.apm.valuelog.ValueLogInstrumentation$AeronEgress
+value-log=com.example.apm.valuelog.AeronHandoffInstrumentation

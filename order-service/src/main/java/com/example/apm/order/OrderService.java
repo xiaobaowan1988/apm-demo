@@ -55,9 +55,9 @@ public class OrderService {
         long orderId = repository.insert(request);
         DirectBuffer report;
         try {
-            report = matching.call("Aeron/matching/NewOrder", (buffer, correlationId, sw8) ->
+            report = matching.call((buffer, correlationId) ->
                 NewOrder.encode(buffer, correlationId, orderId, symbolId, request.side(), request.price(),
-                    request.qty(), sw8));
+                    request.qty()));
         } catch (TimeoutException e) {
             // 超时不代表没有成交，标记为 UNKNOWN 等待对账
             repository.markUnknown(orderId);

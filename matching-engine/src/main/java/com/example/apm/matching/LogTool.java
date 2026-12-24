@@ -6,6 +6,7 @@ import com.example.apm.common.Protocol.NewOrder;
 import com.example.apm.common.ProtocolDecoder;
 import com.example.apm.common.Side;
 import com.example.apm.common.Symbols;
+import com.example.apm.common.TraceTrailer;
 import io.aeron.driver.MediaDriver;
 import io.aeron.driver.ThreadingMode;
 import org.agrona.DirectBuffer;
@@ -57,7 +58,7 @@ public final class LogTool {
             return (wanted == null || Long.parseLong(wanted) == position)
                 && (orderId == null || Protocol.type(buffer, offset) == Protocol.NEW_ORDER
                     && buffer.getLong(offset + NewOrder.ORDER_ID) == Long.parseLong(orderId))
-                && (traceId == null || traceId.equals(traceId(ProtocolDecoder.sw8(buffer, offset, length))));
+                && (traceId == null || traceId.equals(traceId(TraceTrailer.read(buffer, offset, length))));
         }
     }
 
@@ -101,7 +102,7 @@ public final class LogTool {
         }
         matched++;
         System.out.printf("position=%d time=%s session=%d trace=%s%n  in  %s%n", position,
-            Instant.ofEpochSecond(0, timestampNs), sessionId, traceId(ProtocolDecoder.sw8(buffer, offset, length)),
+            Instant.ofEpochSecond(0, timestampNs), sessionId, traceId(TraceTrailer.read(buffer, offset, length)),
             ProtocolDecoder.describe(buffer, offset, length));
         if (isOrder) {
             System.out.printf("  out %s%n", ProtocolDecoder.describe(reply, 0, replyLength));

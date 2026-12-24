@@ -12,6 +12,8 @@
     <properties>
         <!-- 插件会被加载进各种版本的业务 JVM -->
         <java.version>8</java.version>
+        <!-- 测试要用到 common 模块 -->
+        <maven.compiler.testRelease>21</maven.compiler.testRelease>
     </properties>
 
     <!-- 全部是 provided：agent 与驱动都由运行环境提供，插件 jar 不携带任何依赖 -->
@@ -42,6 +44,11 @@
             <groupId>io.aeron</groupId>
             <artifactId>aeron-cluster</artifactId>
             <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.example.apm</groupId>
+            <artifactId>common</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

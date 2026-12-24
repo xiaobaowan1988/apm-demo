@@ -11,14 +11,11 @@ import org.apache.skywalking.apm.agent.core.plugin.interceptor.enhance.MethodInt
 
 import java.lang.reflect.Method;
 
-/** 集群返回给业务服务的消息，cost 是从发出请求到收到回报的往返时间。 */
+/** 集群返回给业务服务的消息：结束对应的 span，并记录内容。 */
 public class AeronEgressInterceptor implements InstanceMethodsAroundInterceptor {
     @Override
     public void beforeMethod(EnhancedInstance client, Method method, Object[] arguments, Class<?>[] types,
                              MethodInterceptResult result) throws Throwable {
-        if (!ValueLog.isEnabled()) {
-            return;
-        }
         DirectBuffer buffer = (DirectBuffer) arguments[0];
         int offset = (Integer) arguments[1];
         MessageHeaderDecoder header = new MessageHeaderDecoder().wrap(buffer, offset);
@@ -36,10 +33,16 @@ public class AeronEgressInterceptor implements InstanceMethodsAroundInterceptor 
         int bodyOffset = offset + AeronCluster.SESSION_HEADER_LENGTH;
         int bodyLength = (Integer) arguments[2] - AeronCluster.SESSION_HEADER_LENGTH;
         AeronDecoder decoder = AeronDecoder.INSTANCE;
-        String text = decoder.describe(buffer, bodyOffset, bodyLength);
-        ValueLog request = decoder.isConfigured()
-            ? PendingRequests.remove(sessionId, decoder.correlationId(buffer, bodyOffset, bodyLength)) : null;
-        (request == null ? new ValueLog("Aeron", "") : request).finish("RECEIVE", () -> "-", () -> text);
+        ClusterCall call = decoder.isConfigured() ? ClusterCalls.removeAwaitingReply(sessionId,
+            decoder.correlationId(buffer, bodyOffset, bodyLength)) : null;
+        // 先结束 span 再交给业务，业务线程此时还在等待
+        if (call != null) {
+            call.finish();
+        }
+        if (ValueLog.isEnabled()) {
+            String text = decoder.describe(buffer, bodyOffset, bodyLength);
+            (call == null ? new ValueLog("Aeron", "") : call.reply()).finish("RECEIVE", () -> "-", () -> text);
+        }
     }
 
     @Override

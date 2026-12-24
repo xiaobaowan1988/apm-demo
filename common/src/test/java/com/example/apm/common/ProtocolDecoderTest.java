@@ -21,17 +21,15 @@ class ProtocolDecoderTest {
     }
 
     @Test
-    void describesRequestsAndCarriesTraceContext() {
-        int length = NewOrder.encode(message, 7, 42, 1, Side.SELL, 100, 5, "1-abc");
+    void describesRequests() {
+        int length = NewOrder.encode(message, 7, 42, 1, Side.SELL, 100, 5);
         assertEquals("NewOrder{correlationId=7, orderId=42, symbol=BTC-USDT, side=SELL, price=100, qty=5}",
             describe(length));
-        assertEquals("1-abc", ProtocolDecoder.sw8(framed, OFFSET, length));
         assertEquals(7, ProtocolDecoder.correlationId(framed, OFFSET, length));
 
-        length = TradeTick.encode(message, 8, 3, 2, 100, 5, true, "");
+        length = TradeTick.encode(message, 8, 3, 2, 100, 5, true);
         assertEquals("TradeTick{correlationId=8, tradeId=3, symbol=ETH-USDT, price=100, qty=5, fromStrategy=true}",
             describe(length));
-        assertEquals("", ProtocolDecoder.sw8(framed, OFFSET, length));
     }
 
     @Test

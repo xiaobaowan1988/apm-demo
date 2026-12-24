@@ -26,6 +26,10 @@ import java.util.function.Supplier;
  * <p>日志经 agent 的通道直接上报 OAP，不依赖业务服务的日志框架。
  */
 public final class ValueLog {
+    static {
+        PluginConfigs.load();
+    }
+
     static final String LOGGER_NAME = "value-log";
     private static final ILog LOG = LogManager.getLogger(ValueLog.class);
     private static final String MASK = "***";
