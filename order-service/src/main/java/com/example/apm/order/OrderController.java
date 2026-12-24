@@ -1,8 +1,6 @@
 package com.example.apm.order;
 
 import com.example.apm.common.Side;
-import jakarta.servlet.http.HttpServletResponse;
-import org.apache.skywalking.apm.toolkit.trace.TraceContext;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -39,9 +37,7 @@ public class OrderController {
     }
 
     @PostMapping
-    public OrderResult place(@RequestBody OrderRequest request, HttpServletResponse response) throws TimeoutException {
-        // 出错时同样返回，便于用户报障时直接定位 trace
-        response.setHeader("X-Trace-Id", TraceContext.traceId());
+    public OrderResult place(@RequestBody OrderRequest request) throws TimeoutException {
         if (request.clientOrderId() == null || request.side() == null || request.price() <= 0 || request.qty() <= 0) {
             throw new IllegalArgumentException("clientOrderId, side, positive price and qty are required");
         }
@@ -49,8 +45,7 @@ public class OrderController {
     }
 
     @GetMapping("/{id}")
-    public Map<String, Object> get(@PathVariable("id") long id, HttpServletResponse response) {
-        response.setHeader("X-Trace-Id", TraceContext.traceId());
+    public Map<String, Object> get(@PathVariable("id") long id) {
         return orders.get(id);
     }
 

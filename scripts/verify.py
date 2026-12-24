@@ -3,6 +3,7 @@
 
 只依赖标准库。前提：docker compose up 已完成。
 """
+import base64
 import json
 import sys
 import time
@@ -20,17 +21,23 @@ query ($id: ID!, $d: Duration) { trace: queryTrace(traceId: $id, duration: $d) {
 """
 
 
-def post(url, body):
+def sw8(trace_id):
+    """agent 会沿用请求头里的 trace ID，因此脚本不需要服务把它返回来。"""
+    fields = [trace_id, "verify-segment", None, "verify", "verify", "verify", "order-service:8081"]
+    return {"sw8": "-".join(["1"] + ["0" if f is None else base64.b64encode(f.encode()).decode() for f in fields])}
+
+
+def post(url, body, headers=None):
     request = urllib.request.Request(url, json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
+                                     {"Content-Type": "application/json", **(headers or {})})
     with urllib.request.urlopen(request, timeout=20) as response:
-        return json.load(response), response.headers
+        return json.load(response)
 
 
-def order(side, price, qty, source="USER"):
-    result, headers = post(ORDERS, {"clientOrderId": str(uuid.uuid4()), "symbol": "BTC-USDT",
-                           "side": side, "price": price, "qty": qty, "source": source})
-    result["traceId"] = headers["X-Trace-Id"]
+def order(side, price, qty, source="USER", trace_id=None):
+    result = post(ORDERS, {"clientOrderId": str(uuid.uuid4()), "symbol": "BTC-USDT",
+                           "side": side, "price": price, "qty": qty, "source": source},
+                  sw8(trace_id) if trace_id else None)
     print(f"  {side:4} {qty}@{price} -> {result['status']}, trades={len(result['trades'])}")
     return result
 
@@ -52,7 +59,7 @@ def query_spans(trace_id):
     # BanyanDB 存储必须带时间范围，否则查询结果为空
     now = time.time()
     start, end = (time.strftime("%Y-%m-%d %H%M", time.gmtime(t)) for t in (now - 600, now + 60))
-    response, _ = post(OAP, {"query": TRACE_QUERY, "variables": {
+    response = post(OAP, {"query": TRACE_QUERY, "variables": {
         "id": trace_id, "d": {"start": start, "end": end, "step": "MINUTE"}}})
     if response.get("errors"):
         sys.exit(f"OAP query failed: {response['errors']}")
@@ -67,7 +74,7 @@ query ($c: LogQueryCondition) { logs: queryLogs(condition: $c) { errorReason log
 def query_value_logs(trace_id):
     now = time.time()
     start, end = (time.strftime("%Y-%m-%d %H%M", time.gmtime(t)) for t in (now - 600, now + 60))
-    response, _ = post(OAP, {"query": LOG_QUERY, "variables": {"c": {
+    response = post(OAP, {"query": LOG_QUERY, "variables": {"c": {
         "relatedTrace": {"traceId": trace_id},
         "queryDuration": {"start": start, "end": end, "step": "MINUTE"},
         "paging": {"pageNum": 1, "pageSize": 100}}}})
@@ -159,13 +166,14 @@ def main():
     order("SELL", 10_000, 1)
     order("BUY", 10_000, 1, source="STRATEGY")
     order("SELL", 15_000, 5)
-    trigger = order("BUY", 15_000, 5)
+    trace_id = uuid.uuid4().hex
+    trigger = order("BUY", 15_000, 5, trace_id=trace_id)
     if not trigger["trades"]:
         sys.exit("trigger order did not trade")
 
-    trace_id = trigger["traceId"]
-    with urllib.request.urlopen(f"{ORDERS}/{trigger['orderId']}", timeout=20) as response:
-        read_trace_id = response.headers["X-Trace-Id"]
+    read_trace_id = uuid.uuid4().hex
+    urllib.request.urlopen(urllib.request.Request(f"{ORDERS}/{trigger['orderId']}", headers=sw8(read_trace_id)),
+                           timeout=20).close()
     result, spans = {}, []
     deadline = time.time() + 50
     while time.time() < deadline:

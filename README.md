@@ -22,7 +22,7 @@ docker compose up -d --build --wait    # 等到服务就绪，4 核机器约需 
 python3 scripts/verify.py     # 下单，并检查 trace 是否覆盖所有组件
 ```
 
-SkyWalking UI：<http://localhost:8080>。下单接口的响应头 `X-Trace-Id` 和日志里的 `[TID:...]` 都可以直接拿去搜索。
+SkyWalking UI：<http://localhost:8080>。服务日志里的 `[TID:...]` 可以直接拿去搜索。
 `docker compose down` 会清空全部数据（没有挂卷，订单簿和 MySQL 必须一起清）。
 
 ## 各组件怎么接入
