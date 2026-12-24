@@ -1,0 +1,17 @@
+server:
+  port: 8081
+spring:
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:3306/exchange
+    username: ${MYSQL_USER:exchange}
+    password: ${MYSQL_PASSWORD:exchange}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+matching:
+  hosts: ${MATCHING_HOSTS:localhost}
+  timeout-ms: 5000
+egress:
+  host: ${EGRESS_HOST:localhost}

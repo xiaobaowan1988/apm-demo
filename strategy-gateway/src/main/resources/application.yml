@@ -1,0 +1,19 @@
+server:
+  port: 8082
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+    mongodb:
+      uri: mongodb://${MONGO_HOST:localhost}:27017/strategy
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+strategy:
+  hosts: ${STRATEGY_HOSTS:localhost}
+  timeout-ms: 5000
+egress:
+  host: ${EGRESS_HOST:localhost}
+order-service:
+  url: ${ORDER_SERVICE_URL:http://localhost:8081}

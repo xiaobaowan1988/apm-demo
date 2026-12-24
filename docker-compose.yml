@@ -1,0 +1,207 @@
+name: apm-demo
+
+# 有状态组件都没有挂卷：订单簿必须和 MySQL 保持一致，`docker compose down` 会一起清空。
+
+x-java: &java
+  networks: [demo]
+  depends_on:
+    oap: { condition: service_healthy }
+
+# Aeron 的 term buffer 放在 /dev/shm，docker 默认的 64m 不够
+x-engine: &engine
+  <<: *java
+  shm_size: 512m
+  restart: on-failure
+
+x-java-env: &java-env
+  SW_AGENT_COLLECTOR_BACKEND_SERVICES: oap:11800
+  SW_JDBC_TRACE_SQL_PARAMETERS: "true"
+  SW_PLUGIN_MONGODB_TRACE_PARAM: "true"
+  SW_PLUGIN_LETTUCE_TRACE_REDIS_PARAMETERS: "true"
+
+x-matching-env: &matching-env
+  <<: *java-env
+  SW_AGENT_NAME: matching-engine
+  CLUSTER_HOSTS: 172.30.88.11,172.30.88.12,172.30.88.13
+
+services:
+  # ---------- SkyWalking ----------
+  banyandb:
+    image: apache/skywalking-banyandb:0.10.2
+    command: standalone --stream-root-path /tmp/stream-data --measure-root-path /tmp/measure-data
+    networks: [demo]
+    healthcheck:
+      test: ["CMD", "sh", "-c", "nc -nz 127.0.0.1 17912"]
+      interval: 5s
+      retries: 30
+
+  oap:
+    image: apache/skywalking-oap-server:10.4.0
+    networks: [demo]
+    ports: ["12800:12800"]
+    environment:
+      SW_STORAGE: banyandb
+      SW_STORAGE_BANYANDB_TARGETS: banyandb:17912
+      SW_HEALTH_CHECKER: default
+      JAVA_OPTS: -Xms1g -Xmx1g
+    depends_on:
+      banyandb: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12800 && exec 4<>/dev/tcp/127.0.0.1/11800"]
+      interval: 5s
+      retries: 40
+
+  ui:
+    image: apache/skywalking-ui:10.4.0
+    networks: [demo]
+    ports: ["8080:8080"]
+    environment:
+      SW_OAP_ADDRESS: http://oap:12800
+    depends_on:
+      oap: { condition: service_healthy }
+
+  # ---------- 中间件 ----------
+  mysql:
+    image: mysql:8.4
+    networks: [demo]
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: exchange
+      MYSQL_USER: exchange
+      MYSQL_PASSWORD: exchange
+    volumes:
+      - ./docker/mysql-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      # 走 TCP：初始化阶段的临时实例只监听 socket，不会被误判为就绪
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -uexchange -pexchange exchange -e 'SELECT 1 FROM trades LIMIT 1'"]
+      interval: 5s
+      retries: 40
+
+  redis:
+    image: redis:7.4-alpine
+    networks: [demo]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  mongo:
+    image: mongo:7.0
+    networks: [demo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 5s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    networks: [demo]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 10s
+      timeout: 15s
+      retries: 20
+
+  # ---------- 撮合引擎：3 节点 Aeron Cluster ----------
+  matching-0:
+    <<: *engine
+    image: apm-demo/matching-engine
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    networks: { demo: { ipv4_address: 172.30.88.11 } }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 0, SW_AGENT_INSTANCE_NAME: matching-0 }
+
+  matching-1:
+    <<: *engine
+    image: apm-demo/matching-engine
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    networks: { demo: { ipv4_address: 172.30.88.12 } }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 1, SW_AGENT_INSTANCE_NAME: matching-1 }
+
+  matching-2:
+    <<: *engine
+    image: apm-demo/matching-engine
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: matching-engine } }
+    networks: { demo: { ipv4_address: 172.30.88.13 } }
+    environment: { <<: *matching-env, CLUSTER_NODE_ID: 2, SW_AGENT_INSTANCE_NAME: matching-2 }
+
+  # ---------- 策略引擎：同样是 Aeron Cluster，本地演示用单节点 ----------
+  strategy-0:
+    <<: *engine
+    image: apm-demo/strategy-engine
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: strategy-engine } }
+    networks: { demo: { ipv4_address: 172.30.88.21 } }
+    environment:
+      <<: *java-env
+      SW_AGENT_NAME: strategy-engine
+      SW_AGENT_INSTANCE_NAME: strategy-0
+      CLUSTER_NODE_ID: 0
+      CLUSTER_HOSTS: 172.30.88.21
+
+  # ---------- 业务服务 ----------
+  order-service:
+    <<: *java
+    image: apm-demo/order-service
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: order-service } }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      retries: 40
+    shm_size: 256m
+    ports: ["8081:8081"]
+    networks: { demo: { ipv4_address: 172.30.88.31 } }
+    environment:
+      <<: *java-env
+      SW_AGENT_NAME: order-service
+      MYSQL_HOST: mysql
+      REDIS_HOST: redis
+      KAFKA_SERVERS: kafka:9092
+      MATCHING_HOSTS: 172.30.88.11,172.30.88.12,172.30.88.13
+      EGRESS_HOST: 172.30.88.31
+    depends_on:
+      oap: { condition: service_healthy }
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  strategy-gateway:
+    <<: *java
+    image: apm-demo/strategy-gateway
+    build: { context: ., dockerfile: docker/Dockerfile, args: { MODULE: strategy-gateway } }
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8082"]
+      interval: 5s
+      retries: 40
+    shm_size: 256m
+    networks: { demo: { ipv4_address: 172.30.88.32 } }
+    environment:
+      <<: *java-env
+      SW_AGENT_NAME: strategy-gateway
+      REDIS_HOST: redis
+      MONGO_HOST: mongo
+      KAFKA_SERVERS: kafka:9092
+      STRATEGY_HOSTS: 172.30.88.21
+      EGRESS_HOST: 172.30.88.32
+      ORDER_SERVICE_URL: http://order-service:8081
+    depends_on:
+      oap: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      mongo: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+networks:
+  demo:
+    ipam:
+      config:
+        - subnet: 172.30.88.0/24
