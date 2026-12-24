@@ -23,6 +23,8 @@
     </modules>
 
     <properties>
+        <!-- 否则服务自身代码没变时会沿用旧的 fat jar，里面的 common 不会更新 -->
+        <maven.jar.forceCreation>true</maven.jar.forceCreation>
         <java.version>21</java.version>
         <aeron.version>1.52.0</aeron.version>
         <!-- 与 docker/Dockerfile 里的 agent 版本保持一致 -->

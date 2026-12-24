@@ -136,6 +136,23 @@ services:
     networks: { demo: { ipv4_address: 172.30.88.13 } }
     environment: { <<: *matching-env, CLUSTER_NODE_ID: 2, SW_AGENT_INSTANCE_NAME: matching-2 }
 
+  # 从任一节点的 Archive 查询历史输入：docker compose run --rm log-tool 172.30.88.12 --order-id 4 --book
+  log-tool:
+    image: apm-demo/matching-engine
+    profiles: [tools]
+    networks: [demo]
+    shm_size: 256m
+    environment:
+      JAVA_TOOL_OPTIONS: ""   # 不挂 agent
+    entrypoint:
+      - java
+      - --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED
+      - --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
+      - -Dloader.main=com.example.apm.matching.LogTool
+      - -cp
+      - /app/app.jar
+      - org.springframework.boot.loader.launch.PropertiesLauncher
+
   # ---------- 策略引擎：同样是 Aeron Cluster，本地演示用单节点 ----------
   strategy-0:
     <<: *engine
@@ -164,6 +181,7 @@ services:
     environment:
       <<: *java-env
       SW_AGENT_NAME: order-service
+      SW_PLUGIN_VALUELOG_AERON_DECODER: com.example.apm.common.ProtocolDecoder
       MYSQL_HOST: mysql
       REDIS_HOST: redis
       KAFKA_SERVERS: kafka:9092
@@ -188,6 +206,7 @@ services:
     environment:
       <<: *java-env
       SW_AGENT_NAME: strategy-gateway
+      SW_PLUGIN_VALUELOG_AERON_DECODER: com.example.apm.common.ProtocolDecoder
       REDIS_HOST: redis
       MONGO_HOST: mongo
       KAFKA_SERVERS: kafka:9092
@@ -205,3 +224,4 @@ networks:
     ipam:
       config:
         - subnet: 172.30.88.0/24
+          ip_range: 172.30.88.128/25   # 动态地址与上面的固定地址分开，避免冲突

@@ -9,6 +9,10 @@
     </parent>
     <artifactId>matching-engine</artifactId>
 
+    <properties>
+        <start-class>com.example.apm.matching.MatchingEngine</start-class>
+    </properties>
+
     <dependencies>
         <dependency>
             <groupId>com.example.apm</groupId>

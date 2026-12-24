@@ -14,6 +14,8 @@ import org.apache.skywalking.apm.network.logging.v3.LogTags;
 import org.apache.skywalking.apm.network.logging.v3.TextLog;
 import org.apache.skywalking.apm.network.logging.v3.TraceContext;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -23,7 +25,7 @@ import java.util.function.Supplier;
  *
  * <p>日志经 agent 的通道直接上报 OAP，不依赖业务服务的日志框架。
  */
-final class ValueLog {
+public final class ValueLog {
     static final String LOGGER_NAME = "value-log";
     private static final ILog LOG = LogManager.getLogger(ValueLog.class);
     private static final String MASK = "***";
@@ -44,7 +46,23 @@ final class ValueLog {
             .build();
     }
 
-    static boolean isEnabled() {
+    /**
+     * 用于发送线程上没有 trace、但消息自带上下文的场景。
+     *
+     * @param sw8 {@code 1-traceId-segmentId-spanId-...}，前两个 ID 是 Base64；为空表示没有上下文
+     */
+    public ValueLog(String system, String sw8) {
+        this.system = system;
+        this.endpoint = null;
+        String[] parts = sw8.split("-");
+        this.trace = parts.length < 4 ? null : TraceContext.newBuilder()
+            .setTraceId(new String(Base64.getDecoder().decode(parts[1]), StandardCharsets.UTF_8))
+            .setTraceSegmentId(new String(Base64.getDecoder().decode(parts[2]), StandardCharsets.UTF_8))
+            .setSpanId(Integer.parseInt(parts[3]))
+            .build();
+    }
+
+    public static boolean isEnabled() {
         return Plugin.ValueLog.ENABLED;
     }
 
@@ -53,7 +71,7 @@ final class ValueLog {
      *
      * @param command 不含值的命令描述，脱敏时仍会输出
      */
-    void finish(String command, Supplier<Object> input, Supplier<Object> output) {
+    public void finish(String command, Supplier<Object> input, Supplier<Object> output) {
         try {
             long costUs = TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - startNs);
             String in = ValueFormat.format(input.get());

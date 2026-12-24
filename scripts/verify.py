@@ -86,6 +86,9 @@ def value_checks(logs, order_id):
         "日志：MySQL 提交": logged("in=COMMIT"),
         "日志：Redis 写入值": logged("Redis SET", "price:last:BTC-USDT", "15000"),
         "日志：Redis 返回值": logged("Redis INCR", "strategy:signals:BTC-USDT", "out="),
+        "日志：Aeron 委托与回报": logged("Aeron SEND", "NewOrder{", f"orderId={order_id},")
+                                 and logged("Aeron RECEIVE", "ExecutionReport{", f"orderId={order_id},"),
+        "日志：Aeron 行情与信号": logged("Aeron SEND", "TradeTick{") and logged("Aeron RECEIVE", "Signal{"),
         "日志：MongoDB 完整文档": logged("MongoDB update", "trade_ticks", '"price": 15000'),
     }
 

@@ -109,4 +109,18 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
             super("com.mongodb.MongoClientSettings", "MongoSettingsInterceptor", named("getCommandListeners"));
         }
     }
+
+    /** 只拦截客户端。引擎进程的输入从 Archive 读取，不在撮合线程上做拦截。 */
+    public static class AeronOffer extends ValueLogInstrumentation {
+        public AeronOffer() {
+            super("io.aeron.cluster.client.AeronCluster", "aeron.AeronOfferInterceptor",
+                named("offer").and(takesArguments(3)));
+        }
+    }
+
+    public static class AeronEgress extends ValueLogInstrumentation {
+        public AeronEgress() {
+            super("io.aeron.cluster.client.AeronCluster", "aeron.AeronEgressInterceptor", named("onFragment"));
+        }
+    }
 }

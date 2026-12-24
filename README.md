@@ -63,6 +63,7 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 | MySQL (Connector/J) | 代入参数后的 SQL、影响行数、自增主键、业务读取到的行、COMMIT/ROLLBACK | `executeInternal`、`NativeSession.execSQL`、`ResultSetImpl` |
 | Redis (Lettuce) | 命令、参数（含写入的值）、返回值 | `RedisChannelHandler.dispatch` |
 | MongoDB | 完整的命令文档和响应（查询结果在响应里） | `MongoClientSettings.getCommandListeners` |
+| Aeron Cluster 客户端 | 发往集群的消息、收到的响应、往返耗时 | `AeronCluster.offer`、`onFragment` |
 
 | `agent.config` | 环境变量 | 默认值 |
 |---|---|---|
@@ -70,17 +71,37 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 | `plugin.valuelog.max_length` | `SW_PLUGIN_VALUELOG_MAX_LENGTH` | `2048` 字符 |
 | `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `20` 行 |
 | `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `password,passwd,secret,token` |
+| `plugin.valuelog.aeron_decoder` | `SW_PLUGIN_VALUELOG_AERON_DECODER` | 空，输出十六进制 |
 
 环境变量由 `docker/Dockerfile` 追加的配置行提供；直接使用官方 agent 时要自己追加这几行。
 
 - **拦截点不能和自带插件重叠**：两个插件拦截同一个方法时只有一个生效，另一个会静默失效。
   因此这里选用了更底层的内部方法，升级 agent 或驱动后要重跑 `scripts/verify.py`。
   已验证的版本：Connector/J 9.7.0、Lettuce 6.6.0、MongoDB driver 5.5.2。
+- **Aeron 消息是二进制的**，需要提供一个解码类，包含 `describe`、`sw8`、`correlationId` 三个静态方法，
+  参考 `ProtocolDecoder`。不配置或加载失败时输出十六进制，并且无法关联 trace。
+  只覆盖 `offer(buffer, offset, length)`，用 `tryClaim` 或 `offer(DirectBufferVector[])` 发送的不会被记录。
 - **脱敏靠关键词**：语句、key 或内容里出现敏感词，整条的值都替换为 `***`。没有写列名的
   `INSERT INTO t VALUES (?, ?)` 识别不出来；手机号、证件号等需要自行补充关键词。
 - `UPDATE ... SET x = x - ?` 只有参数和影响行数，更新后的值要查 binlog。
 - 未被采样的请求也会写日志，但没有 trace ID 可以关联。
 - 有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃。
+
+## 查询引擎的历史输入
+
+引擎进程没有做值日志拦截，以免影响撮合线程。Aeron Cluster 已经把全部输入按顺序写进了 Archive，
+`LogTool` 从任一节点读取，并在本地重放，得到当时的回报和订单簿：
+
+```bash
+docker compose run --rm log-tool 172.30.88.12 --order-id 4 --book
+docker compose run --rm log-tool 172.30.88.12 --trace-id <traceId>
+docker compose run --rm log-tool 172.30.88.12 --position 2048
+docker compose run --rm log-tool 172.30.88.21          # 策略集群，只列出输入，不重放
+```
+
+- 它不加入集群，但会占用目标节点的磁盘和网络，生产上应指向 follower 或备份节点。
+- 每次都从头重放，日志很长时会慢。日志开头被清理后会直接报错，不支持从快照开始。
+- 重放用的是当前代码。撮合规则改过之后，要用当时版本的 jar 才能得到当时的结果。
 
 ## 用到生产之前
 

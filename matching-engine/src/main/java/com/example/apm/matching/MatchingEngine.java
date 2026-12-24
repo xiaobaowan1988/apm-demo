@@ -47,6 +47,10 @@ public final class MatchingEngine extends AbstractEngine {
         return books.computeIfAbsent(symbolId, id -> new OrderBook());
     }
 
+    TreeMap<Integer, OrderBook> books() {
+        return books;
+    }
+
     @Override
     protected void writeSnapshot(SnapshotWriter writer) {
         MutableDirectBuffer buffer = new ExpandableArrayBuffer(64);
