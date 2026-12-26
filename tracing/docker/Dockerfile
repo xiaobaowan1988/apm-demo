@@ -11,9 +11,12 @@ COPY value-log-plugin/target/value-log-plugin.jar protocol-decoder/target/protoc
 RUN printf '%s\n' \
     '' \
     'plugin.valuelog.enabled=${SW_PLUGIN_VALUELOG_ENABLED:true}' \
-    'plugin.valuelog.max_length=${SW_PLUGIN_VALUELOG_MAX_LENGTH:2048}' \
-    'plugin.valuelog.max_rows=${SW_PLUGIN_VALUELOG_MAX_ROWS:20}' \
+    'plugin.valuelog.max_length=${SW_PLUGIN_VALUELOG_MAX_LENGTH:30000}' \
+    'plugin.valuelog.max_total_length=${SW_PLUGIN_VALUELOG_MAX_TOTAL_LENGTH:3000000}' \
+    'plugin.valuelog.max_rows=${SW_PLUGIN_VALUELOG_MAX_ROWS:10000}' \
+    'plugin.valuelog.after_update_rows=${SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS:100}' \
     'plugin.valuelog.sensitive_words=${SW_PLUGIN_VALUELOG_SENSITIVE_WORDS:password,passwd,secret,token}' \
+    'plugin.valuelog.mask_entire_record=${SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD:false}' \
     'plugin.logback.trace_id=${SW_PLUGIN_LOGBACK_TRACE_ID:true}' \
     'plugin.logback.report=${SW_PLUGIN_LOGBACK_REPORT:true}' \
     'plugin.aeron.trace=${SW_PLUGIN_AERON_TRACE:true}' \

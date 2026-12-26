@@ -12,7 +12,7 @@ public class JdbcResultSetInterceptor implements InstanceMethodsAroundIntercepto
     @Override
     public void beforeMethod(EnhancedInstance resultSet, Method method, Object[] arguments, Class<?>[] types,
                              MethodInterceptResult result) throws Throwable {
-        if (!ValueLog.isEnabled()) {
+        if (!ValueLog.isEnabled() || AfterUpdate.isActive()) {
             return;
         }
         if (method.getName().equals("next")) {

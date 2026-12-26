@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ValueFormatTest {
     @Test
     void formatsNestedAndBinaryValues() {
-        assertEquals("[中文, <2 bytes>, null]", ValueFormat.format(Arrays.asList(
+        assertEquals("[中文, <2 bytes base64 /wE=>, null]", ValueFormat.format(Arrays.asList(
             "中文".getBytes(StandardCharsets.UTF_8), new byte[] {(byte) 0xff, 1}, null)));
         assertEquals("{a=[1, 2]}", ValueFormat.format(Collections.singletonMap("a", new int[] {1, 2})));
     }
@@ -25,10 +25,37 @@ class ValueFormatTest {
     }
 
     @Test
-    void truncatesAndDetectsSensitiveWords() {
+    void splitsWithoutLosingContent() {
+        assertEquals(Arrays.asList("abc", "de"), ValueFormat.split("abcde", 3));
+        assertEquals(Collections.singletonList("abc"), ValueFormat.split("abc", 3));
+        assertEquals(Collections.singletonList("abc"), ValueFormat.split("abc", 0));
+        String emoji = "ab\uD83D\uDE00c";
+        assertEquals(Arrays.asList("ab", "\uD83D\uDE00c"), ValueFormat.split(emoji, 3));
         assertEquals("abc...(5 chars)", ValueFormat.truncate("abcde", 3));
-        assertTrue(ValueFormat.isSensitive("SET user:PassWord", "secret, password"));
-        assertFalse(ValueFormat.isSensitive("SET price", "secret,password"));
-        assertFalse(ValueFormat.isSensitive("SET price", ""));
+        assertEquals("abcde", ValueFormat.truncate("abcde", 0));
+    }
+
+    @Test
+    void masksRedisArguments() {
+        Masker masker = new Masker("password,token");
+        assertEquals(Arrays.asList("user:1", "name", "bob", "password", "***"),
+            ValueFormat.maskRedisArguments(Arrays.asList("user:1", "name", "bob", "password", "x"), masker));
+        // key 的后半段可能就是令牌本身，所以也要遮盖
+        assertEquals(Arrays.asList("token:***", "***", "***"),
+            ValueFormat.maskRedisArguments(Arrays.asList("token:1", "abc", "EX"), masker));
+        assertEquals(Arrays.asList("a", "1", "token:***", "***"),
+            ValueFormat.maskRedisArguments(Arrays.asList("a", "1", "token:1", "abc"), masker));
+    }
+
+    @Test
+    void hidesBinaryThatContainsSensitiveWords() {
+        assertEquals("<10 bytes>", ValueFormat.format("\0password\1".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void distinguishesTextFromBinary() {
+        assertTrue(ValueFormat.isText("{\"价格\": 1}\n".getBytes(StandardCharsets.UTF_8)));
+        assertFalse(ValueFormat.isText(new byte[] {0, 0, 0, 0, 1, 'a'}));
+        assertFalse(ValueFormat.isText(new byte[] {(byte) 0xff}));
     }
 }

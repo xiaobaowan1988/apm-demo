@@ -162,30 +162,49 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 
 | 组件 | 记录内容 | 拦截点 |
 |---|---|---|
-| MySQL (Connector/J) | 代入参数后的 SQL、影响行数、自增主键、业务读取到的行、COMMIT/ROLLBACK | `executeInternal`、`NativeSession.execSQL`、`ResultSetImpl` |
+| MySQL (Connector/J) | 代入参数后的 SQL、影响行数、**UPDATE 之后的行**、自增主键、业务读取到的行、COMMIT/ROLLBACK | `executeInternal`、`NativeSession.execSQL`、`ResultSetImpl` |
 | Redis (Lettuce) | 命令、参数（含写入的值）、返回值 | `RedisChannelHandler.dispatch` |
 | MongoDB | 完整的命令文档和响应（查询结果在响应里） | `MongoClientSettings.getCommandListeners` |
+| Kafka | 两端的 topic、key、value、业务 headers，消费端还有分区和 offset | `KafkaProducer.partition`、`ConsumerInterceptors.onConsume` |
 | Aeron Cluster 客户端 | 发往集群的消息、收到的响应、往返耗时 | `AeronCluster.offer`、`onFragment` |
 
 | `agent.config` | 环境变量 | 默认值 |
 |---|---|---|
 | `plugin.valuelog.enabled` | `SW_PLUGIN_VALUELOG_ENABLED` | `true` |
-| `plugin.valuelog.max_length` | `SW_PLUGIN_VALUELOG_MAX_LENGTH` | `2048` 字符 |
-| `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `20` 行 |
-| `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `password,passwd,secret,token` |
+| `plugin.valuelog.max_length` | `SW_PLUGIN_VALUELOG_MAX_LENGTH` | `30000` 字符，单条日志的长度，超过时拆成多条 |
+| `plugin.valuelog.max_total_length` | `SW_PLUGIN_VALUELOG_MAX_TOTAL_LENGTH` | `3000000` 字符，一次调用的输入、输出各自的上限，超过才截断，`0` 不限 |
+| `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `10000` 行，每个结果集的上限，`0` 不限 |
+| `plugin.valuelog.after_update_rows` | `SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS` | `100`，影响行数超过它时不查更新后的值，`0` 关闭 |
+| `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `password,passwd,secret,token`。设为 `none` 则不脱敏（空值会被 agent 忽略，仍用默认词） |
+| `plugin.valuelog.mask_entire_record` | `SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD` | `false`，`true` 时出现敏感词就遮盖整条记录 |
 | `plugin.valuelog.aeron_decoder` | `SW_PLUGIN_VALUELOG_AERON_DECODER` | 空，输出十六进制 |
 
 环境变量由 `docker/Dockerfile` 追加的配置行提供；直接使用官方 agent 时要自己追加这几行。
 
 - **拦截点不能和自带插件重叠**：两个插件拦截同一个方法时只有一个生效，另一个会静默失效。
   因此这里选用了更底层的内部方法，升级 agent 或驱动后要重跑 `verify.py`。
-  已验证的版本：Connector/J 9.7.0、Lettuce 6.6.0、MongoDB driver 5.5.2。
+  已验证的版本：Connector/J 9.7.0、kafka-clients 3.9.2、Lettuce 6.6.0、MongoDB driver 5.5.2。
 - **Aeron 消息是二进制的**，需要提供一个解码类（单独打成 jar 放进 `plugins/`，或放在业务 classpath 上），包含 `describe`、`correlationId` 两个静态方法，
   参考 `ProtocolDecoder`。不配置或加载失败时输出十六进制，并且回报无法关联 trace。
   只覆盖 `offer(buffer, offset, length)`，用 `tryClaim` 或 `offer(DirectBufferVector[])` 发送的不会被记录。
-- **脱敏靠关键词**：语句、key 或内容里出现敏感词，整条的值都替换为 `***`。没有写列名的
-  `INSERT INTO t VALUES (?, ?)` 识别不出来；手机号、证件号等需要自行补充关键词。
-- `UPDATE ... SET x = x - ?` 只有参数和影响行数，更新后的值要查 binlog。
+- **更新后的值是另外查出来的**：每个 `UPDATE` 成功后，在同一个连接上按原来的 `WHERE` 执行一次 `SELECT *`（最长 200ms），
+  因此**每个 UPDATE 多一次数据库往返**，延迟敏感的服务可以设 `after_update_rows=0` 关闭。
+  - 事务中行锁还在，值是准确的。自动提交时标为 `after(autocommit)`，读到的可能是其他事务随后写入的值。
+  - 条件里含有被更新的列时（如乐观锁的 `version = ?`）会去掉该条件再查，行数对不上就不输出。
+  - 批量更新在整批执行完之后才查，多次更新同一行时看到的都是最终值。
+  - 多表更新、`WHERE` 含函数或子查询、带 `LIMIT`、没有 `WHERE`、语句产生了警告等情况不查，输出 `after=<not captured: 原因>`。
+  - `DELETE` 和 `INSERT ... ON DUPLICATE KEY UPDATE` 不查。
+  - 会改变 `ROW_COUNT()`、`FOUND_ROWS()` 的结果，业务在 `UPDATE` 之后用 SQL 调用它们时要关闭。
+- **长内容拆成多条日志**，标记为 `[序号/总数 #编号]`，同一次调用的编号相同，按序号拼接就是完整内容。
+  查询结果边读边写，标记为 `rows 1-1000, continued`，最后一条给出总行数。
+- **Kafka 消息**：`SEND` 只表示交给了生产者，是否写入成功看 `Kafka/Producer/Callback` span。
+  `RECEIVE` 在业务处理之前写入，用消息自带的 `sw8` 关联到生产者的 trace。
+  消费端配置了多个拦截器时，记录的是拦截器处理之前的内容。
+- **脱敏靠关键词，默认只遮盖敏感字段的值**，同一条记录里的其他字段照常显示。覆盖 SQL 的列、JSON/`toString()`/查询串/XML 的字段、
+  Redis 的 key 和 hash 字段、Kafka 的 topic/key/header。SQL 中认不出对应哪个值时遮盖全部字面量。
+  识别不出来的情况：没有写列名的 `INSERT INTO t VALUES (?, ?)`、不带字段名的值（如 JSON 数组、备注文字）；
+  手机号、证件号等需要自行补充关键词。
+- **脱敏只对本插件有效**：打开 `SW_JDBC_TRACE_SQL_PARAMETERS` 等官方插件的参数开关后，它们写进 span 的参数不脱敏。
 - 未被采样的请求也会写日志，但没有 trace ID 可以关联。
 - 有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃。
 

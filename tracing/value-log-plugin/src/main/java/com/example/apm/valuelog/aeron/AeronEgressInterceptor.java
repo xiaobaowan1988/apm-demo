@@ -1,5 +1,6 @@
 package com.example.apm.valuelog.aeron;
 
+import com.example.apm.valuelog.ValueFormat;
 import com.example.apm.valuelog.ValueLog;
 import io.aeron.cluster.client.AeronCluster;
 import io.aeron.cluster.codecs.MessageHeaderDecoder;
@@ -41,7 +42,7 @@ public class AeronEgressInterceptor implements InstanceMethodsAroundInterceptor 
         }
         if (ValueLog.isEnabled()) {
             String text = decoder.describe(buffer, bodyOffset, bodyLength);
-            (call == null ? new ValueLog("Aeron", "") : call.reply()).finish("RECEIVE", () -> "-", () -> text);
+            (call == null ? new ValueLog("Aeron", "") : call.reply()).finish("RECEIVE", () -> "-", () -> ValueFormat.format(text));
         }
     }
 

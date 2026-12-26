@@ -1,5 +1,6 @@
 package com.example.apm.valuelog.aeron;
 
+import com.example.apm.valuelog.ValueFormat;
 import com.example.apm.valuelog.ValueLog;
 import io.aeron.cluster.client.AeronCluster;
 import org.agrona.DirectBuffer;
@@ -103,7 +104,7 @@ public class AeronOfferInterceptor implements InstanceMethodsAroundInterceptor {
         }
         if (ValueLog.isEnabled()) {
             String text = decoder.describe(attempt.message, attempt.offset, attempt.length);
-            new ValueLog("Aeron", attempt.call.sw8()).finish("SEND", () -> text, () -> "ok");
+            new ValueLog("Aeron", attempt.call.sw8()).finish("SEND", () -> ValueFormat.format(text), () -> "ok");
         }
         return ret;
     }

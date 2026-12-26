@@ -45,13 +45,20 @@ public class LettuceDispatchInterceptor implements InstanceMethodsAroundIntercep
         }
         ValueLog log = new ValueLog("Redis");
         List<String> arguments = arguments(command);
-        completeable.onComplete((value, error) -> log.finish(name, () -> arguments, () -> {
-            if (error != null) {
-                return "ERROR " + error;
-            }
-            return command.getOutput() != null && command.getOutput().hasError()
-                ? "ERROR " + command.getOutput().getError() : value;
-        }));
+        Masker masker = Masker.INSTANCE;
+        boolean sensitive = arguments.stream().anyMatch(masker::isSensitive);
+        completeable.onComplete((value, error) -> log.finish(name,
+            () -> ValueFormat.maskRedisArguments(arguments, masker).toString(), () -> {
+                if (error != null) {
+                    return masker.error(error);
+                }
+                if (command.getOutput() != null && command.getOutput().hasError()) {
+                    return masker.error(command.getOutput().getError());
+                }
+                // 写命令的返回值（OK、数量）里没有敏感内容，读命令无法对应到字段，整体遮盖
+                return sensitive && !(value instanceof Number || value instanceof Boolean || "OK".equals(value))
+                    ? Masker.MASK : ValueFormat.format(value);
+            }));
     }
 
     private static List<String> arguments(RedisCommand<?, ?, ?> command) {

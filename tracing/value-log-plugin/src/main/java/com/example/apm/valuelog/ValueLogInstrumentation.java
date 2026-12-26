@@ -114,6 +114,22 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
         }
     }
 
+    /** 自带插件拦截的是 doSend，这个方法在它内部调用，此时 span 已经创建，消息也已经序列化。 */
+    public static class KafkaProducer extends ValueLogInstrumentation {
+        public KafkaProducer() {
+            super("org.apache.kafka.clients.producer.KafkaProducer", "KafkaSendInterceptor",
+                named("partition").and(takesArguments(4)));
+        }
+    }
+
+    /** poll 返回数据前必定经过这里，不论业务用的是哪种消费框架。自带插件拦截的是 pollForFetches 等方法。 */
+    public static class KafkaConsumer extends ValueLogInstrumentation {
+        public KafkaConsumer() {
+            super("org.apache.kafka.clients.consumer.internals.ConsumerInterceptors", "KafkaReceiveInterceptor",
+                named("onConsume"));
+        }
+    }
+
     /** 业务日志。toolkit 的激活插件拦截的是 LoggingEvent 和 AsyncAppenderBase，与这里不冲突。 */
     public static class Logback extends ValueLogInstrumentation {
         public Logback() {

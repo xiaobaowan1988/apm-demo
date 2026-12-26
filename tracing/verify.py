@@ -83,6 +83,9 @@ def query_logs(trace_id):
     return [log["content"] for log in response["data"]["logs"]["logs"]]
 
 
+TRADE_EVENT = ('"price":15000', '"qty":5', '"source":"USER"')
+
+
 def value_checks(logs, order_id):
     def logged(*parts):
         return any(all(part in log for part in parts) for log in logs)
@@ -90,6 +93,8 @@ def value_checks(logs, order_id):
     return {
         "日志：业务日志关联到 trace": logged("OrderService - order", f"order {order_id} FILLED"),
         "日志：MySQL 参数与影响行数": logged("MySQL INSERT INTO trades", "15000", "affected 1"),
+        "日志：MySQL 更新后的值": logged("MySQL UPDATE orders", "affected 1 after=[{", f"id={order_id},",
+                                        "remaining=0, status=FILLED"),
         "日志：MySQL 自增主键": logged("LOCAL RESULT", f"GENERATED_KEY={order_id}}}"),
         "日志：MySQL 提交": logged("in=COMMIT"),
         "日志：Redis 写入值": logged("Redis SET", "price:last:BTC-USDT", "15000"),
@@ -97,6 +102,8 @@ def value_checks(logs, order_id):
         "日志：Aeron 委托与回报": logged("Aeron SEND", "NewOrder{", f"orderId={order_id},")
                                  and logged("Aeron RECEIVE", "ExecutionReport{", f"orderId={order_id},"),
         "日志：Aeron 行情与信号": logged("Aeron SEND", "TradeTick{") and logged("Aeron RECEIVE", "Signal{"),
+        "日志：Kafka 发送的消息": logged("Kafka SEND trades", *TRADE_EVENT),
+        "日志：Kafka 收到的消息": logged("Kafka RECEIVE trades", "offset=", *TRADE_EVENT),
         "日志：MongoDB 完整文档": logged("MongoDB update", "trade_ticks", '"price": 15000'),
     }
 

@@ -49,7 +49,8 @@ final class AeronDecoder {
         if (describe != null) {
             return (String) describe.invoke(null, buffer, offset, length);
         }
-        int shown = Math.min(length, Plugin.ValueLog.MAX_LENGTH / 2);
+        int max = Plugin.ValueLog.MAX_TOTAL_LENGTH;
+        int shown = max > 0 ? Math.min(length, max / 2) : length;
         StringBuilder hex = new StringBuilder(shown * 2 + 16).append(length).append(" bytes 0x");
         for (int i = 0; i < shown; i++) {
             hex.append(String.format("%02x", buffer.getByte(offset + i)));

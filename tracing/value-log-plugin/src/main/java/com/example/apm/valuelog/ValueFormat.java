@@ -5,24 +5,25 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
-/** 值的文本化、截断与敏感词判断。 */
-final class ValueFormat {
+/** 值的文本化、脱敏与切分。 */
+public final class ValueFormat {
     private ValueFormat() {
     }
 
-    static String format(Object value) {
+    /** 转成文本并遮盖其中敏感字段的值。 */
+    public static String format(Object value) {
         if (value instanceof byte[]) {
-            return decode((byte[]) value);
+            return Masker.INSTANCE.text(decode((byte[]) value));
         }
         if (value instanceof ByteBuffer) {
             ByteBuffer copy = ((ByteBuffer) value).duplicate();
             byte[] bytes = new byte[copy.remaining()];
             copy.get(bytes);
-            return decode(bytes);
+            return Masker.INSTANCE.text(decode(bytes));
         }
         if (value != null && value.getClass().isArray()) {
             List<String> items = new ArrayList<>();
@@ -33,7 +34,8 @@ final class ValueFormat {
         }
         if (value instanceof Map) {
             List<String> items = new ArrayList<>();
-            ((Map<?, ?>) value).forEach((k, v) -> items.add(format(k) + "=" + format(v)));
+            ((Map<?, ?>) value).forEach((k, v) -> items.add(format(k) + "="
+                + (Masker.INSTANCE.isSensitive(String.valueOf(k)) ? Masker.MASK : format(v))));
             return "{" + String.join(", ", items) + "}";
         }
         if (value instanceof Iterable) {
@@ -41,30 +43,60 @@ final class ValueFormat {
             ((Iterable<?>) value).forEach(item -> items.add(format(item)));
             return items.toString();
         }
-        return String.valueOf(value);
+        return Masker.INSTANCE.text(String.valueOf(value));
     }
 
-    private static String decode(byte[] bytes) {
+    static boolean isText(byte[] bytes) {
         try {
-            return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+            return text.chars().noneMatch(c -> c < ' ' && c != '\n' && c != '\r' && c != '\t');
         } catch (CharacterCodingException e) {
-            return "<" + bytes.length + " bytes>";
+            return false;
         }
+    }
+
+    /** 二进制内容输出 base64。其中含有敏感词时无法只遮盖对应的字段，只输出长度。 */
+    private static String decode(byte[] bytes) {
+        if (isText(bytes)) {
+            return new String(bytes, StandardCharsets.UTF_8);
+        }
+        return "<" + bytes.length + " bytes" + (Masker.INSTANCE.isSensitive(
+            new String(bytes, StandardCharsets.ISO_8859_1)) ? "" : " base64 "
+            + Base64.getEncoder().encodeToString(bytes)) + ">";
     }
 
     static String truncate(String text, int maxLength) {
-        return text.length() <= maxLength ? text
+        return maxLength <= 0 || text.length() <= maxLength ? text
             : text.substring(0, maxLength) + "...(" + text.length() + " chars)";
     }
 
-    static boolean isSensitive(String text, String commaSeparatedWords) {
-        String lower = text.toLowerCase(Locale.ROOT);
-        for (String word : commaSeparatedWords.toLowerCase(Locale.ROOT).split(",")) {
-            if (!word.trim().isEmpty() && lower.contains(word.trim())) {
-                return true;
+    /** 按长度切分，不拆开代理对（如 emoji）。maxLength 不大于 0 时不切分。 */
+    static List<String> split(String text, int maxLength) {
+        List<String> parts = new ArrayList<>();
+        int start = 0;
+        while (maxLength > 0 && text.length() - start > maxLength) {
+            int end = start + maxLength;
+            if (maxLength > 1 && Character.isHighSurrogate(text.charAt(end - 1))) {
+                end--;
             }
+            parts.add(text.substring(start, end));
+            start = end;
         }
-        return false;
+        parts.add(text.substring(start));
+        return parts;
+    }
+
+    /**
+     * 遮盖 Redis 命令参数。key 是敏感的，后面的参数都是它的值；否则按“字段、值”相邻处理（HSET、MSET 等）。
+     */
+    static List<String> maskRedisArguments(List<String> arguments, Masker masker) {
+        List<String> result = new ArrayList<>();
+        boolean keyIsSensitive = !arguments.isEmpty() && masker.isSensitive(arguments.get(0));
+        for (int i = 0; i < arguments.size(); i++) {
+            boolean value = i > 0 && (keyIsSensitive || i > 1 && masker.isSensitive(arguments.get(i - 1)));
+            result.add(value ? Masker.MASK : masker.text(arguments.get(i)));
+        }
+        return result;
     }
 
     /** 解析 RESP 编码的参数序列 {@code $<长度>\r\n<内容>\r\n...}，即实际发往 Redis 的内容。 */
