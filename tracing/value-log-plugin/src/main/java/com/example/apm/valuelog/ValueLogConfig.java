@@ -16,8 +16,8 @@ public class ValueLogConfig {
             public static int MAX_ROWS = 10000;
             /** UPDATE 之后在同一个连接上查询更新后的行，影响行数超过这个值时不查。0 表示关闭。 */
             public static int AFTER_UPDATE_ROWS = 100;
-            /** 逗号分隔。名称中包含这些词的字段，值用 *** 代替。none 表示不脱敏（agent 会忽略空的配置值）。 */
-            public static String SENSITIVE_WORDS = "password,passwd,secret,token";
+            /** 逗号分隔。名称中包含这些词的字段，值用 *** 代替。默认 none，不脱敏。 */
+            public static String SENSITIVE_WORDS = "none";
             /** 出现敏感词时遮盖整条记录的值，而不只是对应的字段。 */
             public static boolean MASK_ENTIRE_RECORD = false;
             /** Aeron 消息的解码类，需要的静态方法见 {@code aeron.AeronDecoder}。为空则输出十六进制。 */

@@ -15,7 +15,7 @@ RUN printf '%s\n' \
     'plugin.valuelog.max_total_length=${SW_PLUGIN_VALUELOG_MAX_TOTAL_LENGTH:3000000}' \
     'plugin.valuelog.max_rows=${SW_PLUGIN_VALUELOG_MAX_ROWS:10000}' \
     'plugin.valuelog.after_update_rows=${SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS:100}' \
-    'plugin.valuelog.sensitive_words=${SW_PLUGIN_VALUELOG_SENSITIVE_WORDS:password,passwd,secret,token}' \
+    'plugin.valuelog.sensitive_words=${SW_PLUGIN_VALUELOG_SENSITIVE_WORDS:none}' \
     'plugin.valuelog.mask_entire_record=${SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD:false}' \
     'plugin.logback.trace_id=${SW_PLUGIN_LOGBACK_TRACE_ID:true}' \
     'plugin.logback.report=${SW_PLUGIN_LOGBACK_REPORT:true}' \

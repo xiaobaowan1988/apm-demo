@@ -57,10 +57,14 @@ public final class ValueFormat {
 
     /** 二进制内容输出 base64。其中含有敏感词时无法只遮盖对应的字段，只输出长度。 */
     private static String decode(byte[] bytes) {
+        return decode(bytes, Masker.INSTANCE);
+    }
+
+    static String decode(byte[] bytes, Masker masker) {
         if (isText(bytes)) {
             return new String(bytes, StandardCharsets.UTF_8);
         }
-        return "<" + bytes.length + " bytes" + (Masker.INSTANCE.isSensitive(
+        return "<" + bytes.length + " bytes" + (masker.isSensitive(
             new String(bytes, StandardCharsets.ISO_8859_1)) ? "" : " base64 "
             + Base64.getEncoder().encodeToString(bytes)) + ">";
     }

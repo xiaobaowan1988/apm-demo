@@ -46,7 +46,8 @@ class MaskerTest {
     }
 
     @Test
-    void canBeDisabled() {
+    void isDisabledByDefault() {
+        assertEquals("password=x", Masker.INSTANCE.text("password=x"));
         Masker disabled = new Masker("none");
         assertEquals("password=x", disabled.text("password=x"));
         assertEquals("UPDATE t SET password = 'x'", new SqlText("UPDATE t SET password = 'x'").mask(disabled));

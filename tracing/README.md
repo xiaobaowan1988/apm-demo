@@ -175,7 +175,7 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 | `plugin.valuelog.max_total_length` | `SW_PLUGIN_VALUELOG_MAX_TOTAL_LENGTH` | `3000000` 字符，一次调用的输入、输出各自的上限，超过才截断，`0` 不限 |
 | `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `10000` 行，每个结果集的上限，`0` 不限 |
 | `plugin.valuelog.after_update_rows` | `SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS` | `100`，影响行数超过它时不查更新后的值，`0` 关闭 |
-| `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `password,passwd,secret,token`。设为 `none` 则不脱敏（空值会被 agent 忽略，仍用默认词） |
+| `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `none`，不脱敏。需要时设为逗号分隔的词，如 `password,secret,token` |
 | `plugin.valuelog.mask_entire_record` | `SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD` | `false`，`true` 时出现敏感词就遮盖整条记录 |
 | `plugin.valuelog.aeron_decoder` | `SW_PLUGIN_VALUELOG_AERON_DECODER` | 空，输出十六进制 |
 
@@ -200,11 +200,12 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 - **Kafka 消息**：`SEND` 只表示交给了生产者，是否写入成功看 `Kafka/Producer/Callback` span。
   `RECEIVE` 在业务处理之前写入，用消息自带的 `sw8` 关联到生产者的 trace。
   消费端配置了多个拦截器时，记录的是拦截器处理之前的内容。
-- **脱敏靠关键词，默认只遮盖敏感字段的值**，同一条记录里的其他字段照常显示。覆盖 SQL 的列、JSON/`toString()`/查询串/XML 的字段、
+- **默认不脱敏**，密码、令牌等会明文写进追踪系统，能访问 SkyWalking 的人都看得到。
+- 设置敏感词后，**只遮盖敏感字段的值**，同一条记录里的其他字段照常显示。覆盖 SQL 的列、JSON/`toString()`/查询串/XML 的字段、
   Redis 的 key 和 hash 字段、Kafka 的 topic/key/header。SQL 中认不出对应哪个值时遮盖全部字面量。
   识别不出来的情况：没有写列名的 `INSERT INTO t VALUES (?, ?)`、不带字段名的值（如 JSON 数组、备注文字）；
   手机号、证件号等需要自行补充关键词。
-- **脱敏只对本插件有效**：打开 `SW_JDBC_TRACE_SQL_PARAMETERS` 等官方插件的参数开关后，它们写进 span 的参数不脱敏。
+- 敏感词只对本插件有效：打开 `SW_JDBC_TRACE_SQL_PARAMETERS` 等官方插件的参数开关后，它们写进 span 的参数不脱敏。
 - 未被采样的请求也会写日志，但没有 trace ID 可以关联。
 - 有额外开销，数据量随调用量线性增长。它不是审计记录：agent 缓冲区满时会丢弃。
 

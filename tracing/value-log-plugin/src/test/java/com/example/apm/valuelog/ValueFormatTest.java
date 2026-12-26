@@ -49,7 +49,8 @@ class ValueFormatTest {
 
     @Test
     void hidesBinaryThatContainsSensitiveWords() {
-        assertEquals("<10 bytes>", ValueFormat.format("\0password\1".getBytes(StandardCharsets.UTF_8)));
+        assertEquals("<10 bytes>", ValueFormat.decode("\0password\1".getBytes(StandardCharsets.UTF_8),
+            new Masker("password")));
     }
 
     @Test
