@@ -46,6 +46,13 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
+            <groupId>org.apache.tomcat.embed</groupId>
+            <artifactId>tomcat-embed-core</artifactId>
+            <!-- 最后一个支持 Java 8 的系列，用到的类在 Tomcat 10 中相同 -->
+            <version>9.0.100</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
             <!-- 最后一个支持 Java 8 的版本，用到的类在新版本中相同 -->

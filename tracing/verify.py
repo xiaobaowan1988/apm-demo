@@ -92,6 +92,9 @@ def value_checks(logs, order_id):
 
     return {
         "日志：业务日志关联到 trace": logged("OrderService - order", f"order {order_id} FILLED"),
+        "日志：HTTP 完整请求与响应": logged("HTTP POST /api/orders in={", "content-type=application/json",
+                                           '"side": "BUY", "price": 15000, "qty": 5', "out=200",
+                                           f'"orderId":{order_id},', '"status":"FILLED"'),
         "日志：MySQL 参数与影响行数": logged("MySQL INSERT INTO trades", "15000", "affected 1"),
         "日志：MySQL 更新后的值": logged("MySQL UPDATE orders", "affected 1 after=[{", f"id={order_id},",
                                         "remaining=0, status=FILLED"),

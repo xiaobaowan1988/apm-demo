@@ -10,3 +10,7 @@ value-log=com.example.apm.valuelog.ValueLogInstrumentation$AeronOffer
 value-log=com.example.apm.valuelog.ValueLogInstrumentation$AeronEgress
 value-log=com.example.apm.valuelog.AeronHandoffInstrumentation
 value-log=com.example.apm.valuelog.ValueLogInstrumentation$Logback
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$HttpStart
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$HttpRead
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$HttpWrite
+value-log=com.example.apm.valuelog.ValueLogInstrumentation$HttpFinish

@@ -17,6 +17,7 @@ RUN printf '%s\n' \
     'plugin.valuelog.after_update_rows=${SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS:100}' \
     'plugin.valuelog.sensitive_words=${SW_PLUGIN_VALUELOG_SENSITIVE_WORDS:none}' \
     'plugin.valuelog.mask_entire_record=${SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD:false}' \
+    'plugin.valuelog.http_exclude_headers=${SW_PLUGIN_VALUELOG_HTTP_EXCLUDE_HEADERS:authorization,proxy-authorization,cookie,set-cookie}' \
     'plugin.logback.trace_id=${SW_PLUGIN_LOGBACK_TRACE_ID:true}' \
     'plugin.logback.report=${SW_PLUGIN_LOGBACK_REPORT:true}' \
     'plugin.aeron.trace=${SW_PLUGIN_AERON_TRACE:true}' \

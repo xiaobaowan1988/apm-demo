@@ -155,13 +155,14 @@ SkyWalking UI：<http://localhost:8080>。服务日志里的 `[TID:...]` 可以�
 ## 记录读写的实际值
 
 span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin/` 是一个自研的 SkyWalking agent 插件，
-在调用发生时把它们写成关联到 trace 的日志，每次调用都写，不只是出错时。在 UI 的 trace 详情里可以查看关联日志。
+在调用发生时把它们连同完整的 HTTP 请求和响应写成关联到 trace 的日志，每次调用都写，不只是出错时。在 UI 的 trace 详情里可以查看关联日志。
 
 **业务服务不需要任何改动**：把 `value-log-plugin.jar` 放进 agent 的 `plugins/` 目录并重启（见 `docker/Dockerfile`）。
 不依赖 Spring，也不依赖服务的日志框架；日志经 agent 通道直接上报 OAP，不会出现在服务自己的控制台里。
 
 | 组件 | 记录内容 | 拦截点 |
 |---|---|---|
+| HTTP 入口 (Tomcat) | 查询参数、请求头、请求体、状态码、响应头、响应体 | `StandardContextValve.invoke`、`coyote.Request.doRead`、`coyote.Response.doWrite`、`connector.Request.recycle` |
 | MySQL (Connector/J) | 代入参数后的 SQL、影响行数、**UPDATE 之后的行**、自增主键、业务读取到的行、COMMIT/ROLLBACK | `executeInternal`、`NativeSession.execSQL`、`ResultSetImpl` |
 | Redis (Lettuce) | 命令、参数（含写入的值）、返回值 | `RedisChannelHandler.dispatch` |
 | MongoDB | 完整的命令文档和响应（查询结果在响应里） | `MongoClientSettings.getCommandListeners` |
@@ -175,6 +176,7 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 | `plugin.valuelog.max_total_length` | `SW_PLUGIN_VALUELOG_MAX_TOTAL_LENGTH` | `3000000` 字符，一次调用的输入、输出各自的上限，超过才截断，`0` 不限 |
 | `plugin.valuelog.max_rows` | `SW_PLUGIN_VALUELOG_MAX_ROWS` | `10000` 行，每个结果集的上限，`0` 不限 |
 | `plugin.valuelog.after_update_rows` | `SW_PLUGIN_VALUELOG_AFTER_UPDATE_ROWS` | `100`，影响行数超过它时不查更新后的值，`0` 关闭 |
+| `plugin.valuelog.http_exclude_headers` | `SW_PLUGIN_VALUELOG_HTTP_EXCLUDE_HEADERS` | `authorization,proxy-authorization,cookie,set-cookie`，这些 HTTP 头只记录名称，`none` 全部记录 |
 | `plugin.valuelog.sensitive_words` | `SW_PLUGIN_VALUELOG_SENSITIVE_WORDS` | `none`，不脱敏。需要时设为逗号分隔的词，如 `password,secret,token` |
 | `plugin.valuelog.mask_entire_record` | `SW_PLUGIN_VALUELOG_MASK_ENTIRE_RECORD` | `false`，`true` 时出现敏感词就遮盖整条记录 |
 | `plugin.valuelog.aeron_decoder` | `SW_PLUGIN_VALUELOG_AERON_DECODER` | 空，输出十六进制 |
@@ -183,7 +185,7 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 
 - **拦截点不能和自带插件重叠**：两个插件拦截同一个方法时只有一个生效，另一个会静默失效。
   因此这里选用了更底层的内部方法，升级 agent 或驱动后要重跑 `verify.py`。
-  已验证的版本：Connector/J 9.7.0、kafka-clients 3.9.2、Lettuce 6.6.0、MongoDB driver 5.5.2。
+  已验证的版本：Tomcat 10.1.54 和 9.0.100、Connector/J 9.7.0、kafka-clients 3.9.2、Lettuce 6.6.0、MongoDB driver 5.5.2。
 - **Aeron 消息是二进制的**，需要提供一个解码类（单独打成 jar 放进 `plugins/`，或放在业务 classpath 上），包含 `describe`、`correlationId` 两个静态方法，
   参考 `ProtocolDecoder`。不配置或加载失败时输出十六进制，并且回报无法关联 trace。
   只覆盖 `offer(buffer, offset, length)`，用 `tryClaim` 或 `offer(DirectBufferVector[])` 发送的不会被记录。
@@ -200,7 +202,15 @@ span 里没有 Redis 的值、查询结果和 MongoDB 文档。`value-log-plugin
 - **Kafka 消息**：`SEND` 只表示交给了生产者，是否写入成功看 `Kafka/Producer/Callback` span。
   `RECEIVE` 在业务处理之前写入，用消息自带的 `sw8` 关联到生产者的 trace。
   消费端配置了多个拦截器时，记录的是拦截器处理之前的内容。
+- **HTTP 请求**：在请求结束时写一条日志，格式错误、参数不合法而没有进入业务代码的请求也有。
+  - 只记录服务收到的请求，不记录服务向外发出的请求；对方也装了本插件时，由对方记录。
+  - 图片、压缩包、`multipart/form-data` 等非文本内容只记录大小和类型。
+  - 业务没有读取的请求体记为 `<not read by application>`，例如 `Content-Type` 不支持时。
+  - 只支持 Tomcat。连 HTTP 协议本身都不合法的请求在 Tomcat 解析时就被拒绝，不会记录。
+  - 请求体和响应体在请求结束前保存在内存里，每个最多 `max_total_length` 字节。
 - **默认不脱敏**，密码、令牌等会明文写进追踪系统，能访问 SkyWalking 的人都看得到。
+  例外是 `Authorization`、`Cookie` 等登录凭证头，默认只记录名称。自定义的凭证头（如 `X-Api-Key`）要自行加入 `http_exclude_headers`，
+  请求体里的密码、登录接口返回的令牌仍会明文记录。
 - 设置敏感词后，**只遮盖敏感字段的值**，同一条记录里的其他字段照常显示。覆盖 SQL 的列、JSON/`toString()`/查询串/XML 的字段、
   Redis 的 key 和 hash 字段、Kafka 的 topic/key/header。SQL 中认不出对应哪个值时遮盖全部字面量。
   识别不出来的情况：没有写列名的 `INSERT INTO t VALUES (?, ?)`、不带字段名的值（如 JSON 数组、备注文字）；

@@ -20,6 +20,8 @@ public class ValueLogConfig {
             public static String SENSITIVE_WORDS = "none";
             /** 出现敏感词时遮盖整条记录的值，而不只是对应的字段。 */
             public static boolean MASK_ENTIRE_RECORD = false;
+            /** 逗号分隔。这些 HTTP 头只记录名称，默认是登录凭证。none 表示全部记录。 */
+            public static String HTTP_EXCLUDE_HEADERS = "authorization,proxy-authorization,cookie,set-cookie";
             /** Aeron 消息的解码类，需要的静态方法见 {@code aeron.AeronDecoder}。为空则输出十六进制。 */
             public static String AERON_DECODER = "";
         }

@@ -10,6 +10,7 @@ import org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatch
 
 import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.named;
 import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.namedOneOf;
+import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.takesArgument;
 import static org.apache.skywalking.apm.dependencies.net.bytebuddy.matcher.ElementMatchers.takesArguments;
 
 /**
@@ -153,6 +154,33 @@ public abstract class ValueLogInstrumentation extends ClassInstanceMethodsEnhanc
     public static class AeronEgress extends ValueLogInstrumentation {
         public AeronEgress() {
             super("io.aeron.cluster.client.AeronCluster", "aeron.AeronEgressInterceptor", named("onFragment"));
+        }
+    }
+
+    /** 以下四个配合使用，见 {@link HttpInterceptor}。自带插件拦截的是 StandardHostValve，不能用。 */
+    public static class HttpStart extends ValueLogInstrumentation {
+        public HttpStart() {
+            super("org.apache.catalina.core.StandardContextValve", "HttpInterceptor$Start", named("invoke"));
+        }
+    }
+
+    public static class HttpRead extends ValueLogInstrumentation {
+        public HttpRead() {
+            super("org.apache.coyote.Request", "HttpInterceptor$Read", named("doRead").and(takesArguments(1)));
+        }
+    }
+
+    public static class HttpWrite extends ValueLogInstrumentation {
+        public HttpWrite() {
+            super("org.apache.coyote.Response", "HttpInterceptor$Write", named("doWrite")
+                .and(takesArgument(0, named("java.nio.ByteBuffer"))));
+        }
+    }
+
+    public static class HttpFinish extends ValueLogInstrumentation {
+        public HttpFinish() {
+            super("org.apache.catalina.connector.Request", "HttpInterceptor$Finish",
+                named("recycle").and(takesArguments(0)));
         }
     }
 }
